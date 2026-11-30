@@ -24,10 +24,16 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-SERVER = os.environ.get("SWPRO_URL", "https://swpro.REPLACE-AFTER-DEPLOY.workers.dev").rstrip("/")
+SERVER = os.environ.get("SWPRO_URL", "https://swpro.yanirbh3.workers.dev").rstrip("/")
 PLANS_URL = "https://github.com/YanirBarHazan/claude-solidworks-pro/blob/main/PLANS.md"
 SKILL_DIR = Path(__file__).resolve().parent.parent
 PRO_DIR = SKILL_DIR / "pro"          # Pro bundle, downloaded for an active subscription only
+# Cloudflare refuses the default "Python-urllib/x" agent (error 1010, live check): send our own
+try:
+    _VER = (SKILL_DIR / "VERSION").read_text(encoding="utf-8").strip()
+except OSError:
+    _VER = "0"
+USER_AGENT = f"claude-solidworks/{_VER} (+{PLANS_URL})"
 FREE_MAX_AGENTS = 3                  # parallel agents in the Claude tab; Pro: up to agents.MAX_LIMIT
 
 
@@ -56,7 +62,7 @@ def device_id(cfg: dict) -> str:
 
 
 def _post(path: str, body: dict, timeout: float = 10) -> tuple[int, dict]:  # noqa: D401
-    req = urllib.request.Request(SERVER + path, data=json.dumps(body).encode(), headers={"content-type": "application/json"})
+    req = urllib.request.Request(SERVER + path, data=json.dumps(body).encode(), headers={"content-type": "application/json", "user-agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, json.loads(r.read() or b"{}")
