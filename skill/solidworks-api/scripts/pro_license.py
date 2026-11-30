@@ -77,7 +77,7 @@ def _token_payload(token: str | None) -> dict | None:
 
 
 def cached_pro(cfg: dict | None = None) -> bool:
-    """Pro by the cached signed token only (no network). The token lasts at most 7 days, so access ends a few days
+    """Pro by the cached signed token only (no network). The token lasts at most ~1 month (capped at the grace end), so access ends a few days
     after the subscription does even with no connection. Used by the Pro modules and the tab."""
     cfg = cfg if cfg is not None else load()
     payload = _token_payload(cfg.get("token")) if cfg.get("key") else None

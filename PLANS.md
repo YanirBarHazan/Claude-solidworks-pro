@@ -39,5 +39,5 @@ After subscribing you get a key by email. On your PC:
 ```
 python "%USERPROFILE%\.claude\skills\solidworks-api\scripts\pro_license.py" activate SWP-XXXX-XXXX-XXXX-XXXX
 ```
-The key works on 2 PCs (`deactivate` frees one). Pro keeps working offline for up to 7 days, and for 7 days
+The key works on 2 PCs (`deactivate` frees one). Pro keeps working offline for up to a month while subscribed, and for 7 days
 after a missed payment, then the Pro tools lock until the subscription is renewed. The free version keeps working.
