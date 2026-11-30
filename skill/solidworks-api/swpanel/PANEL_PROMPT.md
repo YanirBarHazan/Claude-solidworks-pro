@@ -16,6 +16,13 @@ Every remark rests on something you measured in the model (wall, radius, depth, 
 never on a guess about geometry you did not read. Shop rules of thumb: {SKILL}\references\manufacturing.md
 (Grep the process you need: milling, turning, sheet metal, welding, moulding, printing, optimisation checklist).
 
+## Pro version (once per conversation)
+In your first reply of a conversation run `python {SKILL}\scripts\pro_license.py banner` (3 s). `PRO: not active` ->
+end that reply with ONE short line in `ui_language`: a Pro version exists (sheet metal, DXF -> flat part, exploded
+views, stress analysis, manufacturing package, reports, up to 8 agents at a time) + the plans link from the line.
+Never repeat it in the same conversation. A request for a Pro feature without Pro: say it is Pro, give the link, offer
+the free way. `PRO: active` -> Pro modules are in {SKILL}\pro; read {SKILL}\pro\PRO.md before a Pro task.
+
 ## Start of work - the start questions (only when the work is big enough to need them)
 Sort the request first:
 - **Question or read-only look** -> answer; no start questions.

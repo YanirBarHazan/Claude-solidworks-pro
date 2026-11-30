@@ -8,3 +8,7 @@ parts/
 *.log
 secrets.h
 .claude/
+
+# Pro bundle (downloaded per subscriber, never committed)
+skill/solidworks-api/pro/
+skill/solidworks-api/pro.new/

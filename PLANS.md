@@ -9,18 +9,22 @@
 | Claude tab inside SolidWorks, day log, Hebrew / English | ✅ | ✅ | ✅ |
 | **Sheet metal**: flat pattern, bend table / K-factor, DXF for cutting | | ✅ | ✅ |
 | **DXF → flat parts**: build sheet-metal parts from a DXF | | ✅ | ✅ |
-| **Simulation**: static study, factor of safety, hand-calculation check | | ✅ | ✅ |
+| **Exploded views**: explode steps and lines, for assembly instructions and drawings | | ✅ | ✅ |
+| **Stress analysis**: static study, factor of safety, hand-calculation check (needs your SolidWorks Simulation licence) | | ✅ | ✅ |
 | **Manufacturing package**: STEP + PDF + DXF + BOM (Excel) ready for the supplier | | ✅ | ✅ |
 | **Advanced drawings**: full assembly drawing set, revision table, auto title block | | ✅ | ✅ |
 | **Whole-project update** across hundreds of files, resume after a crash | | ✅ | ✅ |
 | **New project in one command**, weekly / monthly report from the day log | | ✅ | ✅ |
+| **Parallel agents** in the Claude tab | up to 3 | up to 8 | up to 8 |
 | Early access and priority support | | ✅ | ✅ |
 | Your company's templates, materials, standards and title block built in | | | ✅ |
 | Licenses for the whole team, central management | | | ✅ |
 | Training and installation for the department, support agreement | | | ✅ |
 | Server inside your own network | | | option |
 
-Pro features run from the Pro server and are added continuously; subscribers get each one as soon as it ships.
+Pro features are delivered to subscribers automatically and added continuously; each one ships after it is tested
+on a live SolidWorks. Available today: DXF → flat part, weekly / monthly reports, 8 parallel agents. Next: sheet
+metal, exploded views, stress analysis, manufacturing package.
 
 **Pro:** subscription page coming soon. **Company:** message
 **[Yanir Bar Hazan on LinkedIn](https://www.linkedin.com/in/yanir-hazan)** with your company name and roughly how many
