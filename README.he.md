@@ -44,6 +44,7 @@
 - **תכנון עמיד לשינויים:** ערכי הלקוח במקום אחד. עדכון במקום תוך שניות, בלי לבנות קבצים מחדש.
 - **בדיקות הנדסיות:** מאמץ בתפסנים, מומנט נעילה, יציבות נגד נפילה, שרשרת סבולות.
 - **שרטוטים:** מבטים בקנה מידה תקני, מידות המודל, חתכים, טולרנסים, BOM, כותרת ISO או של החברה.
+- **סוכנים במקביל:** עבודה גדולה מתחלקת לחלקים שסוכנים ברקע בונים באותו זמן (2-8, בהגדרה בתפריט הלשונית) על מסמכים מוסתרים, כך שהמסמך שאתה מסתכל עליו לא מתחלף. הלשונית מציגה תרשים זרימה, את השלב הנוכחי של כל סוכן ותמונה של התוצאה שלו; קלוד הראשי בודק ומאחד.
 - **הדפסת תלת-ממד:** כיוון הדפסה, בדיקת תמיכות, ופרויקט חתוך עם זמן וחומר לכל משטח.
 
 ## נבנה איתו: המכשיר השולחני
@@ -144,14 +145,46 @@ powershell -ExecutionPolicy Bypass -NoExit -c "irm https://raw.githubusercontent
 </div>
 
 ```
-powershell -ExecutionPolicy Bypass -NoExit -c "$env:SW_INSTALL_REF='v2.4.0'; irm https://raw.githubusercontent.com/YanirBarHazan/Claude-solidworks-pro/v2.4.0/install.ps1 | iex"
+powershell -ExecutionPolicy Bypass -NoExit -c "$env:SW_INSTALL_REF='v2.5.0'; irm https://raw.githubusercontent.com/YanirBarHazan/Claude-solidworks-pro/v2.5.0/install.ps1 | iex"
 ```
 
 <div dir="rtl">
 
 או מורידים את `install.ps1` מ[עמוד הגרסאות](https://github.com/YanirBarHazan/Claude-solidworks-pro/releases),
-קוראים אותו ומריצים `powershell -ExecutionPolicy Bypass -File install.ps1 -Ref v2.4.0`. ‏`-Ref` מקבל תגית גרסה,
+קוראים אותו ומריצים `powershell -ExecutionPolicy Bypass -File install.ps1 -Ref v2.5.0`. ‏`-Ref` מקבל תגית גרסה,
 ענף או commit.
+
+## לקוחות AI אחרים (MCP)
+
+אותו חיבור לסולידוורקס עובד מכל לקוח MCP (Claude Desktop, ‏Cursor, סוכנים אחרים), עם אותן פקודות, אותן
+בדיקות ואותה שיטת עבודה הנדסית. במחשב עם הסוליד:
+
+</div>
+
+```
+python -m pip install --user mcp
+```
+
+<div dir="rtl">
+
+ואז מוסיפים את השרת להגדרות ה-MCP של הלקוח (ב-Claude Desktop: `claude_desktop_config.json`):
+
+</div>
+
+```json
+"solidworks": {
+  "command": "python",
+  "args": ["C:\\Users\\<you>\\.claude\\skills\\solidworks-api\\mcp\\server.py"]
+}
+```
+
+<div dir="rtl">
+
+הכלים: `model_card`, ‏`model_info`, ‏`set_globals`, ‏`add_fillet`, ‏`save_document`, ‏`run_script`,
+‏`solidworks_status`, ‏`model_snapshot` ו-`engineering_guide` (שיטת העבודה עצמה, למודל שמעולם לא ראה את
+המיומנות). הפקודות והארגומנטים שלהן הם חוזה אחד
+([`contracts/worker_commands.json`](skill/solidworks-api/contracts/worker_commands.json)), משותף ללשונית, לשורת
+הפקודה ולשרת ה-MCP; בדיקה נכשלת אם אחד מהם סוטה ממנו.
 
 ## עדכון לגרסה חדשה
 
@@ -159,6 +192,7 @@ powershell -ExecutionPolicy Bypass -NoExit -c "$env:SW_INSTALL_REF='v2.4.0'; irm
 
 ## עדכונים אחרונים
 
+- **גרסה 2.5: סוכנים במקביל והודעת עדכון.** סוכנים ברקע בונים את חלקי עבודה גדולה באותו זמן על מסמכים מוסתרים, עם תרשים זרימה ותמונות בלשונית; הלשונית מודיעה כשיוצאת גרסה חדשה ומעדכנת בלחיצה; שרת MCP לכל לקוח AI. [פירוט](docs/he/changelog/2026-11-27-v2.5.md)
 - **23/11/2026, גרסה 2.4: לשונית באנגלית, הרשאות ברורות, התקנה נעולה.** דגל בלשונית מחליף עברית / אנגלית; ה-README מפרט מה קלוד רשאי לעשות בלי לשאול ומה ההתקנה משנה; `-Ref` מתקין גרסה בדוקה; שינוי קטן בלי שאלות פתיחה. [פירוט](docs/he/changelog/2026-11-23-v2.4.md)
 - **23/11/2026, גרסה 2.3: התקנה בשורה אחת.** ההתקנה מסדרת פייתון, Claude Code, את המיומנות ואת לשונית Claude. הלשונית נפתחת עם סולידוורקס בכל פעם, וקלוד שואל קודם את שאלות הפתיחה. [פירוט](docs/he/changelog/2026-11-23-onboarding.md)
 - **18/11/2026, גרסה 2.2: קלוד בתוך סולידוורקס.** לשונית צ'אט בחלונית המשימות, מצב מהיר עם קריאות מהירות עד פי 100, ותכנון עמיד לשינויים: שינוי מפתח ובדיקה מלאה ב-5 שניות. [פירוט](docs/he/changelog/2026-11-18-v2.2.md)
