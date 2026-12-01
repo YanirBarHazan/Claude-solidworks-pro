@@ -26,6 +26,7 @@ from pathlib import Path
 
 SERVER = os.environ.get("SWPRO_URL", "https://swpro.yanirbh3.workers.dev").rstrip("/")
 PLANS_URL = "https://github.com/YanirBarHazan/claude-solidworks-pro/blob/main/PLANS.md"
+PAY_URL = f"{SERVER}/pay"            # the server redirects to the current payment page (Grow)
 SKILL_DIR = Path(__file__).resolve().parent.parent
 PRO_DIR = SKILL_DIR / "pro"          # Pro bundle, downloaded for an active subscription only
 # Cloudflare refuses the default "Python-urllib/x" agent (error 1010, live check): send our own
@@ -215,7 +216,7 @@ def banner(timeout: float = 3) -> str:
     try:
         cfg = load()
         if not cfg.get("key"):
-            return f"PRO: not active. {PRO_PITCH}. Plans: {PLANS_URL}"
+            return f"PRO: not active. {PRO_PITCH}. Buy: {PAY_URL} Plans: {PLANS_URL}"
         r = check(cfg, timeout=timeout)
         if r.get("pro"):
             note = ""
@@ -228,7 +229,7 @@ def banner(timeout: float = 3) -> str:
                 note += f"; PAYMENT MISSED - Pro stops on {str(r.get('grace_until'))[:10]}, renew: {PLANS_URL}"
             have = "pro/PRO.md" if (PRO_DIR / "PRO.md").exists() else "bundle missing - run pro_license.py status online"
             return f"PRO: active ({r.get('plan', 'pro')}, {r.get('state')}{note}). Read {have} before a Pro task."
-        return f"PRO: not active ({r.get('state') or r.get('error')}). {PRO_PITCH}. Renew / plans: {PLANS_URL}"
+        return f"PRO: not active ({r.get('state') or r.get('error')}). {PRO_PITCH}. Renew: {PAY_URL} Plans: {PLANS_URL}"
     except Exception as e:  # the banner must never break the start of a session
         return f"PRO: unknown ({type(e).__name__}). Plans: {PLANS_URL}"
 

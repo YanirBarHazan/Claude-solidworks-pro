@@ -84,6 +84,11 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "next_msg": "המשך לשלב הבא.",
         "halt_msg": "עצור כאן: סכם מה נעשה, מה נבדק ומה נשאר.",
         "update_q": "יש גרסה חדשה: {v} (אצלך {cur}). לעדכן?",
+        "pro_title": "Claude × SolidWorks Pro",
+        "pro_text": "פח ופריסה ל-DXF, מבטים מפוצצים, מציג תלת-ממד, בדיקת DFM ועלות, חישובי חוזק, חבילת ייצור לספק ועד 8 סוכנים במקביל.",
+        "pro_price": "99 ₪ לחודש · ביטול בכל עת",
+        "pro_buy": "שדרג ל-Pro",
+        "pro_plans": "מה כלול",
         "update_btn": "עדכן עכשיו",
         "later_btn": "לא עכשיו",
         "notes_btn": "מה חדש",
@@ -137,6 +142,11 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "next_msg": "Continue with the next step.",
         "halt_msg": "Stop here: sum up what was done, what was checked and what is left.",
         "update_q": "A new version is out: {v} (you have {cur}). Update now?",
+        "pro_title": "Claude × SolidWorks Pro",
+        "pro_text": "Sheet metal and flat DXF, exploded views, a 3D viewer, DFM and cost checks, stress calculations, a manufacturing package for your supplier and up to 8 parallel agents.",
+        "pro_price": "₪99 a month · cancel any time",
+        "pro_buy": "Upgrade to Pro",
+        "pro_plans": "What's included",
         "update_btn": "Update now",
         "later_btn": "Not now",
         "notes_btn": "What's new",
@@ -335,8 +345,38 @@ def check_update(q, force=False):
         log(f"update check failed: {e!r}"[:200])
 
 
+def check_pro(q):
+    """Background: the licence line (pro_license.banner: cached / 3 s online) -> the tab's queue. Claude gets it in
+    <swpanel_context> and needs no tool call for it; the tab draws the Pro card itself."""
+    try:
+        import pro_license
+        q.put(("pro", pro_license.banner(timeout=3)))
+    except Exception as e:
+        log(f"pro check failed: {e!r}"[:200])
+
+
+def check_login(q, exe):
+    """Background: `claude auth status` (can take seconds on a fresh PC) without holding up the tab."""
+    try:
+        r = subprocess.run([exe, "auth", "status", "--json"], capture_output=True, encoding="utf-8",
+                           errors="replace", timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+        if not json.loads(r.stdout).get("loggedIn"):
+            q.put(("login_needed", None))
+    except Exception as e:
+        log(f"auth status failed: {e!r}"[:200])
+
+
+_WORKER_LOCK = threading.Lock()
+
+
 def start_worker():
-    """Warm SolidWorks worker (swpanel_worker.py); returns the Popen, or None when one already answers."""
+    """Warm SolidWorks worker (swpanel_worker.py); returns the Popen, or None when one already answers.
+    Runs in a background thread (tab start, each message): it never holds up the chat."""
+    with _WORKER_LOCK:
+        return _start_worker()
+
+
+def _start_worker():
     sys.path.insert(0, HERE)
     import swx
     if swx.call("ping", []).get("ok"):
@@ -348,12 +388,18 @@ def start_worker():
                        creationflags=subprocess.CREATE_NO_WINDOW)
     if os.path.exists(wj):
         os.remove(wj)
+    starting = os.path.join(PANEL, "worker.starting")     # swx.py waits for worker.json while this exists
+    open(starting, "w").close()
     pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
     p = subprocess.Popen([pyw if os.path.exists(pyw) else sys.executable, os.path.join(HERE, "swpanel_worker.py")],
                          creationflags=subprocess.CREATE_NO_WINDOW)
     t = time.time()
     while not os.path.exists(wj) and time.time() - t < 20:
         time.sleep(0.1)
+    try:
+        os.remove(starting)
+    except OSError:
+        pass
     log(f"worker started pid={p.pid} in {time.time() - t:.1f} s")
     return p
 
@@ -376,6 +422,7 @@ class Bridge:
         self.pending_text = ""
         self.steps = []                 # this turn: [{"id", "label", "state": now / done / fail, "raw"}]
         self.update_info = None
+        self.pro_line, self.pro_card_due = None, False
         self.mgr = None                 # background agents (agents.py), created on the first [[AGENT]] line
         self.ag = {}                    # id -> latest agent dict, in arrival order
         self.ag_open = set()
@@ -622,6 +669,10 @@ class Bridge:
         ctx = {"solidworks_rev": _get(self.sw, "RevisionNumber"), "require_rev": REQUIRE,
                "active_document": self.sel_info, "save_folder": self.set["save_dir"],
                "attached_files": self.attach, "ui_language": self.lang}
+        if self.pro_line:
+            ctx["pro"] = self.pro_line
+        if not self.set.get("session"):
+            self.pro_card_due = True        # first reply of a conversation: the Pro card (when not active)
         prompt = (text + "\n\n<swpanel_context>\n" + json.dumps(ctx, ensure_ascii=False, indent=1) +
                   "\n</swpanel_context>")
         self.attach = []
@@ -630,14 +681,30 @@ class Bridge:
         if self.claude is None:
             self.claude = ClaudeSession(self.exe, self.q, self.set.get("effort", "medium"))
         self.run_ = self.claude
+        threading.Thread(target=self.warm_worker, daemon=True).start()
+        self.claude.send(prompt, self.set.get("session"), [self.set["save_dir"]])
+        self.busy(True)
+        log(f"run: session={self.set.get('session')} chars={len(text)}")
+
+    def warm_worker(self):
         try:
             w = start_worker()
             self.worker = w or self.worker
         except Exception as e:
             log(f"worker start failed: {e!r}"[:200])
-        self.claude.send(prompt, self.set.get("session"), [self.set["save_dir"]])
-        self.busy(True)
-        log(f"run: session={self.set.get('session')} chars={len(text)}")
+
+    def pro_active(self):
+        return (self.pro_line or "").startswith("PRO: active")
+
+    def pro_card(self):
+        """The Pro offer: once under the first reply of a conversation, and when Claude ends a reply with [[PRO]]
+        (a Pro feature was asked for). The button opens the payment page in the browser."""
+        self.add('<div class="pro"><div class="pro-h"><span class="pro-badge">PRO</span>'
+                 f'{esc(self.t("pro_title"))}</div><div class="pro-t">{esc(self.t("pro_text"))}</div>'
+                 f'<div class="pro-p">{esc(self.t("pro_price"))}</div><div class="card">'
+                 f'<button class="buy" onclick="act(\'pro_buy\')">{esc(self.t("pro_buy"))}</button>'
+                 f'<button class="ghost" onclick="act(\'pro_plans\')">{esc(self.t("pro_plans"))}</button>'
+                 '</div></div>')
 
     def pick_folder(self):
         import tkinter as tk
@@ -748,6 +815,12 @@ class Bridge:
             self.sys(self.t("later_ok"))
         elif flag == "update_notes" and self.update_info and self.update_info.get("url"):
             os.startfile(self.update_info["url"])          # the browser, not this pane
+        elif flag in ("pro_buy", "pro_plans"):
+            try:
+                import pro_license
+                os.startfile(pro_license.PAY_URL + "?src=tab" if flag == "pro_buy" else pro_license.PLANS_URL)
+            except Exception as e:
+                log(f"pro link failed: {e!r}"[:200])
         elif flag == "plan_edit":
             self.el("req").focus()
 
@@ -760,8 +833,12 @@ class Bridge:
             show, plan, _marker = panel_steps.parse_reply(p)
             show, items = panel_steps.parse_agents(show)
             show, imgs = panel_steps.parse_images(show)
+            show, pro = panel_steps.parse_pro(show)
             if show or plan or imgs:
                 self.bubble(show, card=(self.plan_card(plan) if plan else "") + self.img_card(imgs))
+            if pro and not self.pro_active():
+                self.pro_card()
+                self.pro_card_due = False
             if items:
                 self.start_agents(items)
             self.last_reply = p
@@ -796,10 +873,17 @@ class Bridge:
                 show, plan, _m = panel_steps.parse_reply(txt)
                 show, items = panel_steps.parse_agents(show)
                 show, imgs = panel_steps.parse_images(show)
+                show, pro = panel_steps.parse_pro(show)
                 if show or plan or imgs:
                     self.bubble(show, card=(self.plan_card(plan) if plan else "") + self.img_card(imgs))
+                if pro and not self.pro_active():
+                    self.pro_card()
+                    self.pro_card_due = False
                 if items:
                     self.start_agents(items)
+            if p["ok"] and self.pro_card_due and self.pro_line and not self.pro_active():
+                self.pro_card()
+            self.pro_card_due = False
             self.trace(p)
             marker = panel_steps.parse_reply(txt + "\n" + self.last_reply)[2]
             if marker == "approve":
@@ -830,6 +914,11 @@ class Bridge:
             self.agent_report = agentsmod.results_message(p, self.lang)
             self.sys(self.t("agents_report"))
             self.flush_agent_report()
+        elif kind == "pro" and p:
+            self.pro_line = p
+            log(p[:80])
+        elif kind == "login_needed":
+            self.offer_login()
         elif kind == "update" and p:
             self.update_info = p
             cur = self.t("update_q", v=p["version"], cur=installed_version())
@@ -891,8 +980,10 @@ class Bridge:
         if not self.replay():
             self.bubble(self.t("hello"))
         self.login_poll = None
-        if not self.logged_in():
-            self.offer_login()
+        if self.exe:
+            threading.Thread(target=check_login, args=(self.q, self.exe), daemon=True).start()
+        threading.Thread(target=check_pro, args=(self.q,), daemon=True).start()
+        threading.Thread(target=self.warm_worker, daemon=True).start()   # warm before the first message
         last_sel = 0.0
         last_upd = time.time()
         threading.Thread(target=check_update, args=(self.q,), daemon=True).start()
