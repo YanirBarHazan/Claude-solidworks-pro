@@ -29,11 +29,12 @@ on a live SolidWorks with numbers checked.
 
 **Available today:** DXF → flat part; sheet metal (base and edge flanges, flat pattern equal to the hand calculation,
 DXF with bend lines); exploded views and exploded drawings; interactive 3D viewer (HTML) exported from your assembly;
-DFM check; cost estimate; nesting of flat parts on a plate (rectangular); beam stress hand calculation; weekly /
+DFM check read straight from your sheet-metal part; manufacturing package (STEP + PDF drawings + flat DXF + BOM in
+Excel + cover page, zipped per revision); cost estimate; nesting of flat parts on a plate (rectangular); beam stress hand calculation; weekly /
 monthly reports; 8 parallel agents.
 
-**Coming soon:** full stress study in SolidWorks Simulation, manufacturing package (STEP + PDF + DXF + BOM),
-advanced drawing sets, true-shape nesting, whole-project update, DFM read straight from the model.
+**Coming soon:** full stress study in SolidWorks Simulation, advanced drawing sets, true-shape nesting,
+whole-project update.
 
 **Pro:** subscription page coming soon. **Company:** message
 **[Yanir Bar Hazan on LinkedIn](https://www.linkedin.com/in/yanir-hazan)** with your company name and roughly how many
