@@ -145,13 +145,13 @@ powershell -ExecutionPolicy Bypass -NoExit -c "irm https://raw.githubusercontent
 </div>
 
 ```
-powershell -ExecutionPolicy Bypass -NoExit -c "$env:SW_INSTALL_REF='v2.5.0'; irm https://raw.githubusercontent.com/YanirBarHazan/Claude-solidworks-pro/v2.5.0/install.ps1 | iex"
+powershell -ExecutionPolicy Bypass -NoExit -c "$env:SW_INSTALL_REF='v2.6.0'; irm https://raw.githubusercontent.com/YanirBarHazan/Claude-solidworks-pro/v2.6.0/install.ps1 | iex"
 ```
 
 <div dir="rtl">
 
 או מורידים את `install.ps1` מ[עמוד הגרסאות](https://github.com/YanirBarHazan/Claude-solidworks-pro/releases),
-קוראים אותו ומריצים `powershell -ExecutionPolicy Bypass -File install.ps1 -Ref v2.5.0`. ‏`-Ref` מקבל תגית גרסה,
+קוראים אותו ומריצים `powershell -ExecutionPolicy Bypass -File install.ps1 -Ref v2.6.0`. ‏`-Ref` מקבל תגית גרסה,
 ענף או commit.
 
 ## לקוחות AI אחרים (MCP)
@@ -192,6 +192,7 @@ python -m pip install --user mcp
 
 ## עדכונים אחרונים
 
+- **גרסה 2.6: תוכניות חינם, Pro וחברות.** הסקיל נשאר חינמי; Pro מוסיף פח, מבטים מפוצצים, מציג תלת-ממד, DFM, חבילת ייצור ועד 8 סוכנים. Claude מזכיר פעם אחת בשיחה ש-Pro קיים, ולא עוקף יכולת Pro בלי רישיון. [פירוט](docs/he/changelog/2026-12-01-v2.6.md)
 - **גרסה 2.5: סוכנים במקביל והודעת עדכון.** סוכנים ברקע בונים את חלקי עבודה גדולה באותו זמן על מסמכים מוסתרים, עם תרשים זרימה ותמונות בלשונית; הלשונית מודיעה כשיוצאת גרסה חדשה ומעדכנת בלחיצה; שרת MCP לכל לקוח AI. [פירוט](docs/he/changelog/2026-11-27-v2.5.md)
 - **23/11/2026, גרסה 2.4: לשונית באנגלית, הרשאות ברורות, התקנה נעולה.** דגל בלשונית מחליף עברית / אנגלית; ה-README מפרט מה קלוד רשאי לעשות בלי לשאול ומה ההתקנה משנה; `-Ref` מתקין גרסה בדוקה; שינוי קטן בלי שאלות פתיחה. [פירוט](docs/he/changelog/2026-11-23-v2.4.md)
 - **23/11/2026, גרסה 2.3: התקנה בשורה אחת.** ההתקנה מסדרת פייתון, Claude Code, את המיומנות ואת לשונית Claude. הלשונית נפתחת עם סולידוורקס בכל פעם, וקלוד שואל קודם את שאלות הפתיחה. [פירוט](docs/he/changelog/2026-11-23-onboarding.md)
