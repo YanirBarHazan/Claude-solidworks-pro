@@ -147,6 +147,22 @@
   .plan .pi { padding: 2px 0; }
   .plan .pn { display: inline-block; min-width: 16px; color: #38c8f0; font-family: Consolas, monospace; }
   .card .ghost { background: transparent; color: #9fb0c3; border: 1px solid #2c3b4f; }
+  /* the Pro offer (tab draws it; IE11: plain colours) */
+  .pro { margin: 0 34px 14px 0; padding: 10px 12px; border-radius: 10px; border: 1px solid #3b3a7a;
+         background: #121633; background-image: linear-gradient(135deg, #16224a 0%, #1d1640 100%); }
+  .pro-h { font-size: 13px; font-weight: 600; color: #eef3f8; margin-bottom: 4px; }
+  .pro-badge { display: inline-block; font: 9px Consolas, monospace; letter-spacing: 1.5px; color: #0d1117;
+               border-radius: 3px; padding: 1px 6px; margin-left: 7px; vertical-align: 1px;
+               background: linear-gradient(135deg, #f5c542 0%, #f59e0b 100%); }
+  .pro-t { font-size: 12px; color: #c3cee0; line-height: 1.55; }
+  .pro-p { font-size: 11px; color: #f5c542; margin-top: 5px; }
+  .pro .card button { padding: 5px 16px; }
+  .buy { background: #f5b42a; color: #0d1117; border: 1px solid #f5b42a; font-weight: 700; }
+  .buy:hover { background: #ffc94d; }
+  .pro-in { display: block; width: 94%; margin: 8px 0 2px 0; padding: 5px 8px; font: inherit; font-size: 12px;
+            color: #eef3f8; background: #0d1117; border: 1px solid #3b3a7a; border-radius: 6px; outline: 0; }
+  body.ltr .pro { margin: 0 0 14px 34px; }
+  body.ltr .pro-badge { margin-left: 0; margin-right: 7px; }
   /* small menu under the ... button */
   #menu { display: none; position: absolute; top: 40px; left: 6px; z-index: 5; background: #141b24;
           border: 1px solid #2c3b4f; border-radius: 6px; padding: 4px 0; min-width: 170px; }

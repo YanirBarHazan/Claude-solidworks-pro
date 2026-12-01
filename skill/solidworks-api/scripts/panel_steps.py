@@ -147,3 +147,10 @@ def parse_images(text):
     """`[[IMAGE path.png]]` anywhere in a reply -> (text without it, [paths])."""
     paths = [p.strip().strip('"') for p in IMAGE_LINE.findall(text or "")]
     return IMAGE_LINE.sub("", text or "").strip(), paths
+
+
+def parse_pro(text):
+    """[[PRO]] in a reply (Claude declined a Pro feature) -> (text without it, True)."""
+    if "[[PRO]]" not in (text or ""):
+        return text, False
+    return text.replace("[[PRO]]", "").rstrip(), True

@@ -51,10 +51,18 @@ def call(cmd, args):
         contract.check(cmd, args)
     except contract.ContractError as e:
         return {"ok": False, "result": str(e)}
-    try:
-        with open(os.path.join(PANEL, "worker.json")) as f:
-            w = json.load(f)
-    except (OSError, ValueError):
+    w = None
+    for _ in range(100):          # the tab may be starting the worker right now
+        try:
+            with open(os.path.join(PANEL, "worker.json")) as f:
+                w = json.load(f)
+            break
+        except (OSError, ValueError):
+            # only while the tab is starting the worker (it writes worker.starting first)
+            if cmd == "ping" or not os.path.exists(os.path.join(PANEL, "worker.starting")):
+                break
+            time.sleep(0.2)
+    if w is None:
         return {"ok": False, "result": "worker not running: the Claude tab starts it (or run swpanel_worker.py)"}
     s = connect(w.get("port"))
     if s is None:

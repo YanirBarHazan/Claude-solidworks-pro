@@ -39,3 +39,10 @@ def test_selection_text():
     assert ps.selection_text("a.SLDPRT", [], "he") == "a.SLDPRT"
     assert ps.selection_text("a.SLDPRT", ["face", "face", "edge"], "he") == "a.SLDPRT · פאה (2), קצה"
     assert ps.selection_text("a.SLDPRT", ["face"], "en") == "a.SLDPRT · face"
+
+
+def test_parse_pro_marker():
+    from panel_steps import parse_pro
+    assert parse_pro("זה ב-Pro.\n[[PRO]]") == ("זה ב-Pro.", True)
+    assert parse_pro("plain reply") == ("plain reply", False)
+    assert parse_pro(None) == (None, False)

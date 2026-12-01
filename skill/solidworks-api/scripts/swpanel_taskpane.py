@@ -84,6 +84,20 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "next_msg": "המשך לשלב הבא.",
         "halt_msg": "עצור כאן: סכם מה נעשה, מה נבדק ומה נשאר.",
         "update_q": "יש גרסה חדשה: {v} (אצלך {cur}). לעדכן?",
+        "pro_title": "Claude × SolidWorks Pro",
+        "pro_text": "פח ופריסה ל-DXF, מבטים מפוצצים, מציג תלת-ממד, בדיקת DFM ועלות, חישובי חוזק, חבילת ייצור לספק ועד 8 סוכנים במקביל.",
+        "pro_price": "99 ₪ לחודש · ביטול בכל עת",
+        "pro_buy": "שדרג ל-Pro",
+        "pro_plans": "מה כלול",
+        "pro_mail_q": "באיזה מייל תשלם? אחרי התשלום Pro נפתח במחשב הזה לבד - בלי מפתח ובלי הגדרות.",
+        "pro_mail_ph": "המייל לתשלום",
+        "pro_go": "המשך לתשלום",
+        "pro_bad_mail": "המייל לא נראה תקין, נסה שוב.",
+        "pro_too_many": "יותר מדי ניסיונות - נסה שוב בעוד שעה.",
+        "pro_fail": "לא הצלחתי להתחבר לשרת: {e}",
+        "pro_wait": "ממתין לתשלום של {m} · Pro ייפתח כאן אוטומטית",
+        "pro_done": "Pro פעיל במחשב הזה ✓ (עד {d}). כל יכולות ה-Pro זמינות עכשיו.",
+        "pro_expired": "לא הגיע תשלום עם {m} תוך 48 שעות. אפשר להתחיל שוב מ\"שדרג ל-Pro\".",
         "update_btn": "עדכן עכשיו",
         "later_btn": "לא עכשיו",
         "notes_btn": "מה חדש",
@@ -137,6 +151,20 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "next_msg": "Continue with the next step.",
         "halt_msg": "Stop here: sum up what was done, what was checked and what is left.",
         "update_q": "A new version is out: {v} (you have {cur}). Update now?",
+        "pro_title": "Claude × SolidWorks Pro",
+        "pro_text": "Sheet metal and flat DXF, exploded views, a 3D viewer, DFM and cost checks, stress calculations, a manufacturing package for your supplier and up to 8 parallel agents.",
+        "pro_price": "₪99 a month · cancel any time",
+        "pro_buy": "Upgrade to Pro",
+        "pro_plans": "What's included",
+        "pro_mail_q": "Which email will you pay with? After the payment Pro turns on on this PC by itself - no key, no setup.",
+        "pro_mail_ph": "Email for the payment",
+        "pro_go": "Continue to payment",
+        "pro_bad_mail": "That email does not look right - try again.",
+        "pro_too_many": "Too many tries - try again in an hour.",
+        "pro_fail": "Could not reach the server: {e}",
+        "pro_wait": "Waiting for the payment of {m} · Pro turns on here by itself",
+        "pro_done": "Pro is active on this PC ✓ (until {d}). All Pro features are available now.",
+        "pro_expired": "No payment with {m} arrived within 48 hours. Start again from \"Upgrade to Pro\".",
         "update_btn": "Update now",
         "later_btn": "Not now",
         "notes_btn": "What's new",
@@ -335,8 +363,62 @@ def check_update(q, force=False):
         log(f"update check failed: {e!r}"[:200])
 
 
+def check_pro(q):
+    """Background: the licence line (pro_license.banner: cached / 3 s online) -> the tab's queue. Claude gets it in
+    <swpanel_context> and needs no tool call for it; the tab draws the Pro card itself."""
+    try:
+        import pro_license
+        q.put(("pro", pro_license.banner(timeout=3)))
+    except Exception as e:
+        log(f"pro check failed: {e!r}"[:200])
+
+
+def claim_start(q, email):
+    try:
+        import pro_license
+        q.put(("claim", {"email": email, **pro_license.claim_start(email)}))
+    except Exception as e:
+        q.put(("claim", {"email": email, "ok": False, "status": "error", "error": repr(e)[:120]}))
+
+
+def claim_wait(q, minutes=60):
+    """Background: ask every 10 s whether the payment arrived; the tab learns 'done' / 'expired' through the queue."""
+    import pro_license
+    t = time.time()
+    while time.time() - t < minutes * 60 and not os.path.exists(STOP):
+        time.sleep(10)
+        try:
+            r = pro_license.claim_poll()
+        except Exception as e:
+            log(f"claim poll failed: {e!r}"[:200])
+            continue
+        if r.get("status") not in ("pending", "ready"):
+            q.put(("claim_end", r))
+            return
+
+
+def check_login(q, exe):
+    """Background: `claude auth status` (can take seconds on a fresh PC) without holding up the tab."""
+    try:
+        r = subprocess.run([exe, "auth", "status", "--json"], capture_output=True, encoding="utf-8",
+                           errors="replace", timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+        if not json.loads(r.stdout).get("loggedIn"):
+            q.put(("login_needed", None))
+    except Exception as e:
+        log(f"auth status failed: {e!r}"[:200])
+
+
+_WORKER_LOCK = threading.Lock()
+
+
 def start_worker():
-    """Warm SolidWorks worker (swpanel_worker.py); returns the Popen, or None when one already answers."""
+    """Warm SolidWorks worker (swpanel_worker.py); returns the Popen, or None when one already answers.
+    Runs in a background thread (tab start, each message): it never holds up the chat."""
+    with _WORKER_LOCK:
+        return _start_worker()
+
+
+def _start_worker():
     sys.path.insert(0, HERE)
     import swx
     if swx.call("ping", []).get("ok"):
@@ -348,12 +430,18 @@ def start_worker():
                        creationflags=subprocess.CREATE_NO_WINDOW)
     if os.path.exists(wj):
         os.remove(wj)
+    starting = os.path.join(PANEL, "worker.starting")     # swx.py waits for worker.json while this exists
+    open(starting, "w").close()
     pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
     p = subprocess.Popen([pyw if os.path.exists(pyw) else sys.executable, os.path.join(HERE, "swpanel_worker.py")],
                          creationflags=subprocess.CREATE_NO_WINDOW)
     t = time.time()
     while not os.path.exists(wj) and time.time() - t < 20:
         time.sleep(0.1)
+    try:
+        os.remove(starting)
+    except OSError:
+        pass
     log(f"worker started pid={p.pid} in {time.time() - t:.1f} s")
     return p
 
@@ -376,6 +464,7 @@ class Bridge:
         self.pending_text = ""
         self.steps = []                 # this turn: [{"id", "label", "state": now / done / fail, "raw"}]
         self.update_info = None
+        self.pro_line, self.pro_card_due = None, False
         self.mgr = None                 # background agents (agents.py), created on the first [[AGENT]] line
         self.ag = {}                    # id -> latest agent dict, in arrival order
         self.ag_open = set()
@@ -622,6 +711,10 @@ class Bridge:
         ctx = {"solidworks_rev": _get(self.sw, "RevisionNumber"), "require_rev": REQUIRE,
                "active_document": self.sel_info, "save_folder": self.set["save_dir"],
                "attached_files": self.attach, "ui_language": self.lang}
+        if self.pro_line:
+            ctx["pro"] = self.pro_line
+        if not self.set.get("session"):
+            self.pro_card_due = True        # first reply of a conversation: the Pro card (when not active)
         prompt = (text + "\n\n<swpanel_context>\n" + json.dumps(ctx, ensure_ascii=False, indent=1) +
                   "\n</swpanel_context>")
         self.attach = []
@@ -630,14 +723,56 @@ class Bridge:
         if self.claude is None:
             self.claude = ClaudeSession(self.exe, self.q, self.set.get("effort", "medium"))
         self.run_ = self.claude
+        threading.Thread(target=self.warm_worker, daemon=True).start()
+        self.claude.send(prompt, self.set.get("session"), [self.set["save_dir"]])
+        self.busy(True)
+        log(f"run: session={self.set.get('session')} chars={len(text)}")
+
+    def warm_worker(self):
         try:
             w = start_worker()
             self.worker = w or self.worker
         except Exception as e:
             log(f"worker start failed: {e!r}"[:200])
-        self.claude.send(prompt, self.set.get("session"), [self.set["save_dir"]])
-        self.busy(True)
-        log(f"run: session={self.set.get('session')} chars={len(text)}")
+
+    def pro_activated(self, p):
+        self.bubble(self.t("pro_done", d=str(p.get("paid_until") or "")[:10]))
+        log("pro activated by claim")
+        threading.Thread(target=check_pro, args=(self.q,), daemon=True).start()   # refresh the PRO: line
+
+    def claim_email(self):
+        try:
+            import pro_license
+            return pro_license.load().get("claim_email")
+        except Exception:
+            return None
+
+    def pro_active(self):
+        return (self.pro_line or "").startswith("PRO: active")
+
+    def pro_card(self):
+        """The Pro offer: once under the first reply of a conversation, and when Claude ends a reply with [[PRO]]
+        (a Pro feature was asked for). The button opens the payment page in the browser."""
+        self.add('<div class="pro"><div class="pro-h"><span class="pro-badge">PRO</span>'
+                 f'{esc(self.t("pro_title"))}</div><div class="pro-t">{esc(self.t("pro_text"))}</div>'
+                 f'<div class="pro-p">{esc(self.t("pro_price"))}</div><div class="card">'
+                 f'<button class="buy" onclick="act(\'pro_buy\')">{esc(self.t("pro_buy"))}</button>'
+                 f'<button class="ghost" onclick="act(\'pro_plans\')">{esc(self.t("pro_plans"))}</button>'
+                 '</div></div>')
+
+    def pro_mail_card(self):
+        n = getattr(self, "_mail_n", 0) + 1         # a fresh input id each time the form is shown
+        self._mail_n = n
+        fid = f"pro_mail{n}"
+        self.add(f'<div class="pro"><div class="pro-t">{esc(self.t("pro_mail_q"))}</div>'
+                 f'<input id="{fid}" class="pro-in" type="text" dir="ltr" placeholder="{esc(self.t("pro_mail_ph"))}" '
+                 f'onkeydown="if((event||window.event).keyCode==13){{act(\'pro_go:\'+this.value);return false;}}">'
+                 f'<div class="card"><button class="buy" onclick="act(\'pro_go:\'+document.getElementById(\'{fid}\').value)">'
+                 f'{esc(self.t("pro_go"))}</button></div></div>')
+        try:
+            self.el(fid).focus()
+        except Exception:
+            pass
 
     def pick_folder(self):
         import tkinter as tk
@@ -748,6 +883,20 @@ class Bridge:
             self.sys(self.t("later_ok"))
         elif flag == "update_notes" and self.update_info and self.update_info.get("url"):
             os.startfile(self.update_info["url"])          # the browser, not this pane
+        elif flag == "pro_buy":
+            self.pro_mail_card()
+        elif flag.startswith("pro_go:"):
+            email = flag[7:].strip()
+            if "@" not in email or "." not in email.split("@")[-1]:
+                self.sys(self.t("pro_bad_mail"))
+            else:
+                threading.Thread(target=claim_start, args=(self.q, email), daemon=True).start()
+        elif flag == "pro_plans":
+            try:
+                import pro_license
+                os.startfile(pro_license.PLANS_URL)
+            except Exception as e:
+                log(f"pro link failed: {e!r}"[:200])
         elif flag == "plan_edit":
             self.el("req").focus()
 
@@ -760,8 +909,12 @@ class Bridge:
             show, plan, _marker = panel_steps.parse_reply(p)
             show, items = panel_steps.parse_agents(show)
             show, imgs = panel_steps.parse_images(show)
+            show, pro = panel_steps.parse_pro(show)
             if show or plan or imgs:
                 self.bubble(show, card=(self.plan_card(plan) if plan else "") + self.img_card(imgs))
+            if pro and not self.pro_active():
+                self.pro_card()
+                self.pro_card_due = False
             if items:
                 self.start_agents(items)
             self.last_reply = p
@@ -796,10 +949,17 @@ class Bridge:
                 show, plan, _m = panel_steps.parse_reply(txt)
                 show, items = panel_steps.parse_agents(show)
                 show, imgs = panel_steps.parse_images(show)
+                show, pro = panel_steps.parse_pro(show)
                 if show or plan or imgs:
                     self.bubble(show, card=(self.plan_card(plan) if plan else "") + self.img_card(imgs))
+                if pro and not self.pro_active():
+                    self.pro_card()
+                    self.pro_card_due = False
                 if items:
                     self.start_agents(items)
+            if p["ok"] and self.pro_card_due and self.pro_line and not self.pro_active():
+                self.pro_card()
+            self.pro_card_due = False
             self.trace(p)
             marker = panel_steps.parse_reply(txt + "\n" + self.last_reply)[2]
             if marker == "approve":
@@ -830,6 +990,33 @@ class Bridge:
             self.agent_report = agentsmod.results_message(p, self.lang)
             self.sys(self.t("agents_report"))
             self.flush_agent_report()
+        elif kind == "pro" and p:
+            self.pro_line = p
+            log(p[:80])
+        elif kind == "claim":
+            st = p.get("status")
+            if st == "done":
+                self.pro_activated(p)
+            elif p.get("ok"):
+                self.sys(self.t("pro_wait", m=p["email"]))
+                log(f"claim started for {p['email'][:2]}..., status {st}")
+                try:
+                    os.startfile(p.get("pay_url") or "")
+                except Exception as e:
+                    log(f"pay link failed: {e!r}"[:200])
+                if not getattr(self, "claim_thread", None) or not self.claim_thread.is_alive():
+                    self.claim_thread = threading.Thread(target=claim_wait, args=(self.q,), daemon=True)
+                    self.claim_thread.start()
+            else:
+                self.sys(self.t({"invalid_email": "pro_bad_mail", "too_many": "pro_too_many"}.get(st, "pro_fail"),
+                                e=p.get("error") or st))
+        elif kind == "claim_end":
+            if p.get("status") == "done":
+                self.pro_activated(p)
+            elif p.get("status") == "expired":
+                self.sys(self.t("pro_expired", m=self.claim_email() or ""))
+        elif kind == "login_needed":
+            self.offer_login()
         elif kind == "update" and p:
             self.update_info = p
             cur = self.t("update_q", v=p["version"], cur=installed_version())
@@ -891,8 +1078,13 @@ class Bridge:
         if not self.replay():
             self.bubble(self.t("hello"))
         self.login_poll = None
-        if not self.logged_in():
-            self.offer_login()
+        if self.exe:
+            threading.Thread(target=check_login, args=(self.q, self.exe), daemon=True).start()
+        threading.Thread(target=check_pro, args=(self.q,), daemon=True).start()
+        threading.Thread(target=self.warm_worker, daemon=True).start()   # warm before the first message
+        if self.claim_email():
+            self.claim_thread = threading.Thread(target=claim_wait, args=(self.q,), daemon=True)
+            self.claim_thread.start()
         last_sel = 0.0
         last_upd = time.time()
         threading.Thread(target=check_update, args=(self.q,), daemon=True).start()

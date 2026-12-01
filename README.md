@@ -135,11 +135,11 @@ the tab and removes the sign-in shortcut), then delete the two folders above.
 install exactly the version you (or your IT) reviewed, pin a release:
 
 ```
-powershell -ExecutionPolicy Bypass -NoExit -c "$env:SW_INSTALL_REF='v2.6.0'; irm https://raw.githubusercontent.com/YanirBarHazan/Claude-solidworks-pro/v2.6.0/install.ps1 | iex"
+powershell -ExecutionPolicy Bypass -NoExit -c "$env:SW_INSTALL_REF='v2.7.0'; irm https://raw.githubusercontent.com/YanirBarHazan/Claude-solidworks-pro/v2.7.0/install.ps1 | iex"
 ```
 
 Or download `install.ps1` from the [releases page](https://github.com/YanirBarHazan/Claude-solidworks-pro/releases),
-read it, and run `powershell -ExecutionPolicy Bypass -File install.ps1 -Ref v2.6.0`. `-Ref` takes a release tag,
+read it, and run `powershell -ExecutionPolicy Bypass -File install.ps1 -Ref v2.7.0`. `-Ref` takes a release tag,
 a branch or a commit.
 
 ## Other AI clients (MCP)
@@ -182,6 +182,7 @@ assets/                 images and the demo video
 
 ## Latest updates
 
+- **v2.7: Upgrade to Pro from the tab, no key.** A Pro card with an Upgrade button; pay with your email and Pro turns on on that PC by itself; a faster first reply. [Details](docs/changelog/2026-12-01-v2.7.md)
 - **v2.6: Free, Pro and Company plans.** The skill stays free; Pro adds sheet metal, exploded views, a 3D viewer, DFM, a manufacturing package and up to 8 agents. Claude says once per conversation that Pro exists, and never fakes a Pro feature without a licence. [Details](docs/changelog/2026-12-01-v2.6.md)
 - **v2.5: Parallel agents and an update notice.** Background agents build the parts of a bigger job at the same time on hidden documents, with a flow chart and pictures in the tab; the tab tells you when a new version is out and updates in one click; MCP server for any AI client. [Details](docs/changelog/2026-11-27-v2.5.md)
 - **2026-11-23, v2.4: English tab, clear permissions, pinned install.** A flag in the tab switches Hebrew / English; the README spells out what Claude may do without asking and what the installer changes; `-Ref` installs a reviewed version; small changes skip the start questions. [Details](docs/changelog/2026-11-23-v2.4.md)
