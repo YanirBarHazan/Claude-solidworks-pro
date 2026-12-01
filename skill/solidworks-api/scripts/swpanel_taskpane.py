@@ -89,6 +89,15 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "pro_price": "99 ₪ לחודש · ביטול בכל עת",
         "pro_buy": "שדרג ל-Pro",
         "pro_plans": "מה כלול",
+        "pro_mail_q": "באיזה מייל תשלם? אחרי התשלום Pro נפתח במחשב הזה לבד - בלי מפתח ובלי הגדרות.",
+        "pro_mail_ph": "המייל לתשלום",
+        "pro_go": "המשך לתשלום",
+        "pro_bad_mail": "המייל לא נראה תקין, נסה שוב.",
+        "pro_too_many": "יותר מדי ניסיונות - נסה שוב בעוד שעה.",
+        "pro_fail": "לא הצלחתי להתחבר לשרת: {e}",
+        "pro_wait": "ממתין לתשלום של {m} · Pro ייפתח כאן אוטומטית",
+        "pro_done": "Pro פעיל במחשב הזה ✓ (עד {d}). כל יכולות ה-Pro זמינות עכשיו.",
+        "pro_expired": "לא הגיע תשלום עם {m} תוך 48 שעות. אפשר להתחיל שוב מ\"שדרג ל-Pro\".",
         "update_btn": "עדכן עכשיו",
         "later_btn": "לא עכשיו",
         "notes_btn": "מה חדש",
@@ -147,6 +156,15 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "pro_price": "₪99 a month · cancel any time",
         "pro_buy": "Upgrade to Pro",
         "pro_plans": "What's included",
+        "pro_mail_q": "Which email will you pay with? After the payment Pro turns on on this PC by itself - no key, no setup.",
+        "pro_mail_ph": "Email for the payment",
+        "pro_go": "Continue to payment",
+        "pro_bad_mail": "That email does not look right - try again.",
+        "pro_too_many": "Too many tries - try again in an hour.",
+        "pro_fail": "Could not reach the server: {e}",
+        "pro_wait": "Waiting for the payment of {m} · Pro turns on here by itself",
+        "pro_done": "Pro is active on this PC ✓ (until {d}). All Pro features are available now.",
+        "pro_expired": "No payment with {m} arrived within 48 hours. Start again from \"Upgrade to Pro\".",
         "update_btn": "Update now",
         "later_btn": "Not now",
         "notes_btn": "What's new",
@@ -353,6 +371,30 @@ def check_pro(q):
         q.put(("pro", pro_license.banner(timeout=3)))
     except Exception as e:
         log(f"pro check failed: {e!r}"[:200])
+
+
+def claim_start(q, email):
+    try:
+        import pro_license
+        q.put(("claim", {"email": email, **pro_license.claim_start(email)}))
+    except Exception as e:
+        q.put(("claim", {"email": email, "ok": False, "status": "error", "error": repr(e)[:120]}))
+
+
+def claim_wait(q, minutes=60):
+    """Background: ask every 10 s whether the payment arrived; the tab learns 'done' / 'expired' through the queue."""
+    import pro_license
+    t = time.time()
+    while time.time() - t < minutes * 60 and not os.path.exists(STOP):
+        time.sleep(10)
+        try:
+            r = pro_license.claim_poll()
+        except Exception as e:
+            log(f"claim poll failed: {e!r}"[:200])
+            continue
+        if r.get("status") not in ("pending", "ready"):
+            q.put(("claim_end", r))
+            return
 
 
 def check_login(q, exe):
@@ -693,6 +735,18 @@ class Bridge:
         except Exception as e:
             log(f"worker start failed: {e!r}"[:200])
 
+    def pro_activated(self, p):
+        self.bubble(self.t("pro_done", d=str(p.get("paid_until") or "")[:10]))
+        log("pro activated by claim")
+        threading.Thread(target=check_pro, args=(self.q,), daemon=True).start()   # refresh the PRO: line
+
+    def claim_email(self):
+        try:
+            import pro_license
+            return pro_license.load().get("claim_email")
+        except Exception:
+            return None
+
     def pro_active(self):
         return (self.pro_line or "").startswith("PRO: active")
 
@@ -705,6 +759,20 @@ class Bridge:
                  f'<button class="buy" onclick="act(\'pro_buy\')">{esc(self.t("pro_buy"))}</button>'
                  f'<button class="ghost" onclick="act(\'pro_plans\')">{esc(self.t("pro_plans"))}</button>'
                  '</div></div>')
+
+    def pro_mail_card(self):
+        n = getattr(self, "_mail_n", 0) + 1         # a fresh input id each time the form is shown
+        self._mail_n = n
+        fid = f"pro_mail{n}"
+        self.add(f'<div class="pro"><div class="pro-t">{esc(self.t("pro_mail_q"))}</div>'
+                 f'<input id="{fid}" class="pro-in" type="text" dir="ltr" placeholder="{esc(self.t("pro_mail_ph"))}" '
+                 f'onkeydown="if((event||window.event).keyCode==13){{act(\'pro_go:\'+this.value);return false;}}">'
+                 f'<div class="card"><button class="buy" onclick="act(\'pro_go:\'+document.getElementById(\'{fid}\').value)">'
+                 f'{esc(self.t("pro_go"))}</button></div></div>')
+        try:
+            self.el(fid).focus()
+        except Exception:
+            pass
 
     def pick_folder(self):
         import tkinter as tk
@@ -815,10 +883,18 @@ class Bridge:
             self.sys(self.t("later_ok"))
         elif flag == "update_notes" and self.update_info and self.update_info.get("url"):
             os.startfile(self.update_info["url"])          # the browser, not this pane
-        elif flag in ("pro_buy", "pro_plans"):
+        elif flag == "pro_buy":
+            self.pro_mail_card()
+        elif flag.startswith("pro_go:"):
+            email = flag[7:].strip()
+            if "@" not in email or "." not in email.split("@")[-1]:
+                self.sys(self.t("pro_bad_mail"))
+            else:
+                threading.Thread(target=claim_start, args=(self.q, email), daemon=True).start()
+        elif flag == "pro_plans":
             try:
                 import pro_license
-                os.startfile(pro_license.PAY_URL + "?src=tab" if flag == "pro_buy" else pro_license.PLANS_URL)
+                os.startfile(pro_license.PLANS_URL)
             except Exception as e:
                 log(f"pro link failed: {e!r}"[:200])
         elif flag == "plan_edit":
@@ -917,6 +993,28 @@ class Bridge:
         elif kind == "pro" and p:
             self.pro_line = p
             log(p[:80])
+        elif kind == "claim":
+            st = p.get("status")
+            if st == "done":
+                self.pro_activated(p)
+            elif p.get("ok"):
+                self.sys(self.t("pro_wait", m=p["email"]))
+                log(f"claim started for {p['email'][:2]}..., status {st}")
+                try:
+                    os.startfile(p.get("pay_url") or "")
+                except Exception as e:
+                    log(f"pay link failed: {e!r}"[:200])
+                if not getattr(self, "claim_thread", None) or not self.claim_thread.is_alive():
+                    self.claim_thread = threading.Thread(target=claim_wait, args=(self.q,), daemon=True)
+                    self.claim_thread.start()
+            else:
+                self.sys(self.t({"invalid_email": "pro_bad_mail", "too_many": "pro_too_many"}.get(st, "pro_fail"),
+                                e=p.get("error") or st))
+        elif kind == "claim_end":
+            if p.get("status") == "done":
+                self.pro_activated(p)
+            elif p.get("status") == "expired":
+                self.sys(self.t("pro_expired", m=self.claim_email() or ""))
         elif kind == "login_needed":
             self.offer_login()
         elif kind == "update" and p:
@@ -984,6 +1082,9 @@ class Bridge:
             threading.Thread(target=check_login, args=(self.q, self.exe), daemon=True).start()
         threading.Thread(target=check_pro, args=(self.q,), daemon=True).start()
         threading.Thread(target=self.warm_worker, daemon=True).start()   # warm before the first message
+        if self.claim_email():
+            self.claim_thread = threading.Thread(target=claim_wait, args=(self.q,), daemon=True)
+            self.claim_thread.start()
         last_sel = 0.0
         last_upd = time.time()
         threading.Thread(target=check_update, args=(self.q,), daemon=True).start()

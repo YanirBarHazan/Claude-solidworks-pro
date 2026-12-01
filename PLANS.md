@@ -45,9 +45,12 @@ The free version is under [PolyForm Shield 1.0.0](LICENSE): use it anywhere, inc
 build a competing product from it. Pro and company features are a separate commercial service.
 
 ## Activating Pro
-After subscribing you get a key by email. On your PC:
+No key to copy: in SolidWorks, Claude tab -> **Upgrade to Pro** -> the email you will pay with -> pay. Pro turns on
+on that PC by itself a few seconds after the payment. Without the tab:
 ```
-python "%USERPROFILE%\.claude\skills\solidworks-api\scripts\pro_license.py" activate SWP-XXXX-XXXX-XXXX-XXXX
+python "%USERPROFILE%\.claude\skills\solidworks-api\scripts\pro_license.py" buy you@example.com
 ```
-The key works on 2 PCs (`deactivate` frees one). Pro keeps working offline for up to a month while subscribed, and for 7 days
-after a missed payment, then the Pro tools lock until the subscription is renewed. The free version keeps working.
+Pro works on 2 PCs (the second one: the same steps with the same email before paying; later on, ask support), and
+is tied to the PC itself - a copied settings file does not carry it. Pro keeps working offline for up to a month while
+subscribed, and for 7 days after a missed payment, then the Pro tools lock until the subscription is renewed. The free
+version keeps working.

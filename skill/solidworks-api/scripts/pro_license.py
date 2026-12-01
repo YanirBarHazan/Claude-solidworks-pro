@@ -4,7 +4,12 @@
     python pro_license.py status            # online check, falls back to the cached offline token
     python pro_license.py deactivate        # frees this PC's slot (a key works on 2 PCs)
     python pro_license.py banner            # one line for Claude at the start of a conversation (3 s max)
+    python pro_license.py buy you@mail.com  # keyless: ask Pro for THIS PC, pay with that email, it turns on by itself
+    python pro_license.py claim             # look once whether the payment arrived (the tab polls this)
 
+Keyless activation: the customer never sees a key. `buy` (or the tab's "Upgrade to Pro") registers this PC with the
+email the customer pays with; the payment binds the licence to the PC and the key arrives here only (never printed).
+The PC id is tied to Windows (MachineGuid): a copied config file does not carry Pro to another PC.
 Stdlib only. Stores the key in %APPDATA%\\claude-solidworks\\pro.json (or ~/.config/claude-solidworks).
 Activation registers the Pro MCP server with Claude Code (`claude mcp add ... swpro`), so the Pro tools
 appear in Claude's tool list. They run on the Pro server and stop working when the subscription ends.
@@ -12,6 +17,7 @@ appear in Claude's tool list. They run on the Pro server and stop working when t
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import platform
@@ -43,11 +49,30 @@ def _config_path() -> Path:
     return Path(base) / "claude-solidworks" / "pro.json"
 
 
+def machine_hash() -> str:
+    """This Windows installation (MachineGuid), hashed; elsewhere the host name + MAC. Never sent in the clear."""
+    guid = ""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", 0,
+                            winreg.KEY_READ | getattr(winreg, "KEY_WOW64_64KEY", 0)) as k:
+            guid = winreg.QueryValueEx(k, "MachineGuid")[0]
+    except (ImportError, OSError):
+        guid = f"{platform.node()}|{uuid.getnode()}"
+    return hashlib.sha256(f"swpro|{guid}".encode()).hexdigest()[:32]
+
+
 def load() -> dict:
     try:
-        return json.loads(_config_path().read_text(encoding="utf-8"))
+        cfg = json.loads(_config_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {}
+        cfg = {}
+    m = machine_hash()
+    if cfg.get("machine") and cfg["machine"] != m:    # the file came from another PC: nothing of it counts here
+        cfg = {"machine": m}
+        remove_bundle()
+    cfg.setdefault("machine", m)
+    return cfg
 
 
 def save(cfg: dict) -> None:
@@ -57,9 +82,77 @@ def save(cfg: dict) -> None:
 
 
 def device_id(cfg: dict) -> str:
+    """Kept when this PC already has one (registered on the server); new PCs get the machine-bound id."""
     if not cfg.get("device_id"):
-        cfg["device_id"] = str(uuid.uuid4())
+        cfg["device_id"] = "m-" + (cfg.get("machine") or machine_hash())
     return cfg["device_id"]
+
+
+def claim_start(email: str, timeout: float = 10) -> dict:
+    """Ask Pro for THIS PC with the email the customer pays with. -> {'ok', 'status', 'pay_url'} (no secret)."""
+    cfg = load()
+    status, r = _post("/v1/claim/start", {"email": email, "device_id": device_id(cfg), "device_name": platform.node()},
+                      timeout=timeout)
+    if r.get("ok"):
+        cfg.update(claim=r["claim"], claim_email=email.strip().lower(), claim_at=int(time.time()))
+        save(cfg)
+        if r.get("status") == "ready":                 # paid before asking: pick it up now
+            return {**claim_poll(timeout=timeout), "pay_url": r.get("pay_url")}
+    return {"ok": bool(r.get("ok")), "status": r.get("status") or r.get("error"), "pay_url": r.get("pay_url")}
+
+
+def claim_poll(timeout: float = 10) -> dict:
+    """Did the payment arrive? On 'done' the key and token are saved here (never printed) and Pro features fetched."""
+    cfg = load()
+    if not cfg.get("claim"):
+        return {"ok": True, "status": "none"}
+    status, r = _post("/v1/claim/poll", {"claim": cfg["claim"], "device_id": device_id(cfg),
+                                         "device_name": platform.node()}, timeout=timeout)
+    st = r.get("status") or r.get("error")
+    if st == "done" and r.get("key"):
+        cfg["key"], cfg["token"] = r["key"], r.get("token")
+        cfg["last_state"] = r.get("state")
+        for k in ("claim", "claim_at"):
+            cfg.pop(k, None)
+        save(cfg)
+        try:
+            sync_bundle(cfg)
+        except (urllib.error.URLError, OSError):
+            pass
+        return {"ok": True, "status": "done", "plan": r.get("plan"), "paid_until": r.get("paid_until")}
+    if st in ("expired", "unknown_claim", "done"):     # nothing more will come for this claim
+        for k in ("claim", "claim_at"):
+            cfg.pop(k, None)
+        save(cfg)
+    return {"ok": bool(r.get("ok")), "status": st}
+
+
+def buy(email: str, wait_min: int = 30) -> int:
+    r = claim_start(email)
+    if r.get("status") == "done":
+        print("Pro is active on this PC.")
+        return 0
+    if not r.get("ok"):
+        print({"invalid_email": "That email does not look right.", "too_many": "Too many tries - wait an hour."}
+              .get(r.get("status"), f"Could not start: {r.get('status')}"))
+        return 1
+    print(f"Pay with {email.strip().lower()} here: {r['pay_url']}")
+    print("Pro turns on here by itself once the payment arrives (this window waits up to "
+          f"{wait_min} min; or it happens at the next start).")
+    t = time.time()
+    while time.time() - t < wait_min * 60:
+        time.sleep(10)
+        try:
+            p = claim_poll()
+        except (urllib.error.URLError, OSError):
+            continue
+        if p["status"] == "done":
+            print(f"Pro is active on this PC (paid until {str(p.get('paid_until'))[:10]}).")
+            return 0
+        if p["status"] not in ("pending", "ready"):
+            print(f"Stopped: {p['status']}")
+            return 1
+    return 2
 
 
 def _post(path: str, body: dict, timeout: float = 10) -> tuple[int, dict]:  # noqa: D401
@@ -215,8 +308,15 @@ def banner(timeout: float = 3) -> str:
     online check with a short timeout, cached token otherwise; refreshes the Pro bundle when it changed."""
     try:
         cfg = load()
+        if not cfg.get("key") and cfg.get("claim"):
+            try:
+                if claim_poll(timeout=timeout)["status"] == "done":
+                    cfg = load()
+            except (urllib.error.URLError, OSError):
+                pass
         if not cfg.get("key"):
-            return f"PRO: not active. {PRO_PITCH}. Buy: {PAY_URL} Plans: {PLANS_URL}"
+            waiting = " Waiting for the payment of " + cfg["claim_email"] + "." if cfg.get("claim") else ""
+            return f"PRO: not active.{waiting} {PRO_PITCH}. Buy: {PAY_URL} Plans: {PLANS_URL}"
         r = check(cfg, timeout=timeout)
         if r.get("pro"):
             note = ""
@@ -239,6 +339,11 @@ def main(argv: list[str]) -> int:
         return activate(argv[1])
     if argv[:1] == ["deactivate"]:
         return deactivate()
+    if len(argv) >= 2 and argv[0] == "buy":
+        return buy(argv[1])
+    if argv[:1] == ["claim"]:
+        print(claim_poll()["status"])
+        return 0
     if argv[:1] == ["banner"]:
         print(banner())
         return 0
