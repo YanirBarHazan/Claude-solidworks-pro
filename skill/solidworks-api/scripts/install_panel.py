@@ -164,6 +164,12 @@ def check():
     say(os.path.exists(STARTUP), "starts at Windows sign-in" if os.path.exists(STARTUP) else "no sign-in shortcut")
     c = find_claude()
     say(bool(c), f"Claude Code: {c or 'not found'}")
+    try:                                   # licence line for SKILL.md Step 0 C (never fails the check)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import pro_license
+        print(pro_license.banner())
+    except Exception:
+        pass
     return 0 if running and mark.get("version") == version(SKILL) else 1
 
 

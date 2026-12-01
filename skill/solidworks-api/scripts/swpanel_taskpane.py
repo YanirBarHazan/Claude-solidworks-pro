@@ -94,6 +94,7 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "agent_failed": "{name} נכשל",
         "agents_report": "כל הסוכנים סיימו - Claude בודק ומאחד.",
         "agents_max": "סוכנים במקביל: {n}",
+        "agents_pro": "בגרסה החינמית עד 3 סוכנים במקביל. ב-Pro עד 8: github.com/YanirBarHazan/claude-solidworks-pro/blob/main/PLANS.md",
     },
     "en": {
         "hello": "Hi. Select something in SolidWorks and tell me what to do.",
@@ -147,6 +148,7 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "agent_failed": "{name} failed",
         "agents_report": "All agents have finished - Claude checks and brings it together.",
         "agents_max": "Agents at a time: {n}",
+        "agents_pro": "The free version runs up to 3 agents at a time. Pro runs up to 8: github.com/YanirBarHazan/claude-solidworks-pro/blob/main/PLANS.md",
     },
 }
 LANGS = tuple(TXT)
@@ -494,7 +496,15 @@ class Bridge:
 
     def max_agents(self):
         n = self.set.get("max_agents", agentsmod.MAX_PARALLEL)
-        return min(agentsmod.MAX_LIMIT, max(1, int(n))) if str(n).isdigit() else agentsmod.MAX_PARALLEL
+        return min(self.agents_limit(), max(1, int(n))) if str(n).isdigit() else agentsmod.MAX_PARALLEL
+
+    def agents_limit(self):
+        """3 agents at a time free, up to MAX_LIMIT with Pro (cached licence, no network)."""
+        try:
+            import pro_license
+            return pro_license.max_agents_limit()
+        except Exception:
+            return 3
 
     def show_agents(self):
         rows = list(self.ag.values())
@@ -668,9 +678,11 @@ class Bridge:
                 req.value = ""
                 self.send(text)
         elif flag == "agents_max":                 # menu: 2 -> 3 -> 4 -> 6 -> 8 -> 2 ...
-            steps = [2, 3, 4, 6, 8]
+            steps = [x for x in (2, 3, 4, 6, 8) if x <= self.agents_limit()]
             cur = self.max_agents()
             n = next((x for x in steps if x > cur), steps[0])
+            if n == steps[0] and cur == steps[-1] and self.agents_limit() < agentsmod.MAX_LIMIT:
+                self.sys(self.t("agents_pro"))
             self.set["max_agents"] = n
             self.save_settings()
             if self.mgr:

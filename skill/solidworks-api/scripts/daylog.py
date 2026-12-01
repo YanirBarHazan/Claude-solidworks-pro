@@ -212,7 +212,12 @@ def read_claude(date, claude_dir=None):
     day0 = datetime.datetime.fromisoformat(date)
     sessions = []
     for path in glob.glob(os.path.join(base, "*", "*.jsonl")):
-        if datetime.datetime.fromtimestamp(os.path.getmtime(path)) < day0:
+        if os.name == "nt" and len(path) >= 260 and not path.startswith("\\\\?\\"):
+            path = "\\\\?\\" + os.path.abspath(path)        # long session paths (> MAX_PATH) on Windows
+        try:
+            if datetime.datetime.fromtimestamp(os.path.getmtime(path)) < day0:
+                continue
+        except OSError:                          # vanished or unreadable session file: skip it, never fail the report
             continue
         s = {"file": path, "project": os.path.basename(os.path.dirname(path)), "prompts": [], "tools": collections.Counter(),
              "scripts": collections.Counter(), "first": None, "last": None}
