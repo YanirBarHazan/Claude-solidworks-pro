@@ -10,7 +10,10 @@ looking at their own document in SolidWorks. Nobody answers questions while you 
       python "{SWX}" run SCRIPT.py --background      documents your script creates stay hidden
       python "{SWX}" card --doc PATH                 / info --doc PATH / set NAME=VALUE --doc PATH / save --doc PATH
       python "{SWX}" snapshot --doc PATH --out X.png when your part is done (one picture)
-  The worker runs one command at a time for everyone: keep scripts short, and never loop on it.
+  The worker runs one command at a time for everyone: keep scripts short, and never loop on it. Call
+  `step("text", i, n)` between the steps of a script (the tab shows your progress; a Stop lands there). A script
+  is stopped after 600 s (`--timeout S` to change); a result with `stopped` did not finish - report what it left.
+- Two failures at the same step: stop and end with `[[NEED]]` - what you tried and the error. No third attempt.
 - Build with the library (PartBuilder links every dimension to a global; {SKILL}\SKILL.md, only what you need).
 - Never guess a missing value. If you cannot go on without one, stop and end with `[[NEED]] the question`.
 - Verify what matters (size and volume against your hand calculation); routine checks are not reported.

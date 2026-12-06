@@ -805,6 +805,34 @@ class Bridge:
             self.attach.append(dst)
         self.show_info()
 
+    STOP_GRACE = 10     # seconds a stopped script may stay inside one SolidWorks call before the worker is killed
+
+    def stop_worker_script(self, proc):
+        """Stop button: stop the running script in the warm worker but keep the worker (its warm connection and
+        the user's SolidWorks state stay; it closes an open sketch and lists what the script left). Only a worker
+        still stuck inside one SolidWorks call after STOP_GRACE seconds is killed, as before."""
+        try:
+            sys.path.insert(0, HERE)
+            import swx
+            r = swx.call("cancel", [])
+            if r.get("ok") and not (r.get("result") or {}).get("cancelled"):
+                return                                  # nothing was running
+            t0 = time.time()
+            while time.time() - t0 < self.STOP_GRACE:
+                st = swx.call("status", [])
+                if st.get("ok") and not (st.get("result") or {}).get("busy"):
+                    return
+                time.sleep(0.3)
+        except Exception:
+            pass
+        pid = proc.pid if proc is not None and proc.poll() is None else \
+            (read_json(os.path.join(PANEL, "worker.json"), {}) or {}).get("pid") if proc is None else None
+        if pid:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+        if self.worker is proc:
+            self.worker = None
+
     def handle_flag(self, flag):
         if flag == "send":
             req = self.el("req")
@@ -834,10 +862,8 @@ class Bridge:
                 self.mgr.stop_all()
             if self.run_:
                 self.run_.kill()
-            if self.worker and self.worker.poll() is None:     # a script may be running in it
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.worker.pid)], capture_output=True,
-                               creationflags=subprocess.CREATE_NO_WINDOW)
-                self.worker = None
+            # a script may be running in the worker (also one this tab did not start): stop it, keep the worker
+            threading.Thread(target=self.stop_worker_script, args=(self.worker,), daemon=True).start()
             self.sys(self.t("stopped"))
             self.chatlog("system", "stopped")
         elif flag == "new":

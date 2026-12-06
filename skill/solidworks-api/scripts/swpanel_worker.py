@@ -2,13 +2,15 @@
 connection and the skill's modules loaded, so each command costs milliseconds instead of ~2 s of start-up.
 Started by swpanel_taskpane.py; commands come from swx.py over 127.0.0.1 (token in the panel folder).
 
-Commands: contracts/worker_commands.json (ping, card, info, set, fillet, save, snapshot, run). The dispatch below accepts
-only those; tests/test_contracts.py keeps this file, swx.py, the MCP server and the tab's prompt in step with it.
+Commands: contracts/worker_commands.json (ping, card, info, set, fillet, save, snapshot, run, status, cancel). The
+dispatch below accepts only those; status and cancel are answered at once by a reader thread, also while a command
+runs (swctl.py: stop, timeout, progress); tests/test_contracts.py keeps this file, swx.py, the MCP server and the tab's prompt in step with it.
 """
 import contextlib
 import io
 import json
 import os
+import queue
 import secrets
 import socket
 import sys
@@ -28,6 +30,7 @@ import contract  # noqa: E402
 import daylog  # noqa: E402
 import sw_common as c  # noqa: E402
 import swcad  # noqa: E402
+import swctl  # noqa: E402
 from sw_common import T  # noqa: E402
 
 MM = 1000.0
@@ -36,6 +39,9 @@ SEL = {1: "edge", 2: "face", 3: "vertex", 4: "plane", 5: "axis", 9: "sketch segm
 DOC_TYPES = {1: "part", 2: "assembly", 3: "drawing"}
 # commands that change something go to the day log (read-only ones not); both come from the contract
 LOGGED = {n for n, spec in contract.COMMANDS.items() if spec["changes_model"]}
+RUN_TIMEOUT = float(os.environ.get("SW_RUN_TIMEOUT", "600")) or None   # seconds; a stuck script is stopped
+CTL = None      # swctl.Control, set by serve()
+REV = None      # SolidWorks revision, from the last ping
 
 
 def r3(v, k=MM):
@@ -517,17 +523,27 @@ class Worker:
         return {"doc": doc.GetTitle(), "png": out}
 
     def run(self, args):
+        """run SCRIPT [--background] [--timeout S]. The script can be stopped (swctl): at its next Python step
+        it raises swctl.Cancelled; stopped() then closes what it left open and lists what it built."""
+        rest, i = [], 0
+        while i < len(args):                 # --timeout S is read by execute() (run_timeout)
+            if args[i] == "--timeout":
+                i += 2
+                continue
+            if args[i] != "--background":
+                rest.append(args[i])
+            i += 1
         background = "--background" in args
-        args = [a for a in args if a != "--background"]
-        path = args[0]
+        path = rest[0]
         ns = {"__name__": "__main__", "__file__": path, "sw": self.sw, "c": c, "swcad": swcad,
-              "PartBuilder": swcad.PartBuilder, "T": T}
+              "PartBuilder": swcad.PartBuilder, "T": T, "step": swctl.step}
         try:
             ns["doc"] = self.active()
         except RuntimeError:
             ns["doc"] = None
         with open(path, encoding="utf-8") as f:
             code = compile(f.read(), path, "exec")
+        self._before = self.mark()
         old_bg = c.BACKGROUND
         c.BACKGROUND = background
         try:
@@ -539,61 +555,208 @@ class Worker:
             c.BACKGROUND = old_bg
         return None
 
+    @staticmethod
+    def run_timeout(args):
+        """Seconds before `run` is stopped: --timeout S (0 = none), default RUN_TIMEOUT."""
+        if "--timeout" not in args:
+            return RUN_TIMEOUT
+        v = float(args[args.index("--timeout") + 1])
+        return v if v > 0 else None
 
-def serve():
+    # ---------- after a stop ----------
+    def mark(self):
+        """What exists before a script runs: open documents and the active document's top-level features."""
+        m = {"docs": set(), "active": None, "features": set()}
+        try:
+            for d in self.sw.GetDocuments() or ():
+                m["docs"].add(T(d, "IModelDoc2").GetTitle())
+            doc = self.sw.ActiveDoc
+            if doc is not None:
+                doc = T(doc, "IModelDoc2")
+                m["active"] = doc.GetTitle()
+                m["features"] = {f["name"] for f in self.features(doc, 100000)}
+        except Exception:       # best effort: the report is less precise, the script still runs
+            pass
+        return m
+
+    def stopped(self):
+        """Leave SolidWorks usable after a script was stopped mid-way, and say what it left behind. Nothing is
+        deleted: what was built stays (the user decides)."""
+        rep = {"closed_sketch": False, "new_features": [], "new_documents": [], "rebuild_errors": []}
+        before = getattr(self, "_before", None) or {"docs": set(), "active": None, "features": set()}
+        try:
+            for d in self.sw.GetDocuments() or ():
+                d = T(d, "IModelDoc2")
+                sm = d.SketchManager
+                if sm is not None and sm.ActiveSketch is not None:   # stopped inside a sketch: close it
+                    sm.InsertSketch(True)
+                    rep["closed_sketch"] = True
+                try:
+                    d.FeatureManager.EnableFeatureTree = True       # PartBuilder turns it off while building
+                except Exception:
+                    pass
+                if d.GetTitle() not in before["docs"]:
+                    rep["new_documents"].append(d.GetTitle())
+            doc = self.sw.ActiveDoc
+            if doc is not None:
+                doc = T(doc, "IModelDoc2")
+                doc.ClearSelection2(True)
+                if doc.GetTitle() == before["active"]:
+                    rep["new_features"] = [f["name"] for f in self.features(doc, 100000)
+                                           if f["name"] not in before["features"]]
+                doc.ForceRebuild3(False)
+                rep["rebuild_errors"] = self.errors(doc)
+        except Exception as e:
+            rep["cleanup_error"] = f"{type(e).__name__}: {e}"[:300]
+        return rep
+
+
+def _read_line(conn):
+    data = b""
+    while not data.endswith(b"\n"):
+        chunk = conn.recv(65536)
+        if not chunk:
+            break
+        data += chunk
+    return data
+
+
+def _reply(conn, out):
+    try:
+        conn.sendall((json.dumps(out, ensure_ascii=False, default=str) + "\n").encode("utf-8"))
+    except OSError:         # the caller went away (stopped, timed out): nobody to answer
+        pass
+    finally:
+        try:
+            conn.close()
+        except OSError:
+            pass
+
+
+def control(cmd):
+    """status / cancel: answered by the reader thread at once, also while a command runs. No COM here."""
+    if cmd == "status":
+        return CTL.status()
+    return CTL.cancel("user")
+
+
+def reader(conn, token, jobs):
+    """One connection: read the request; answer a control command at once, queue any other for the main
+    thread; then watch the connection: when the caller goes away (its process was stopped or timed out) the
+    command is cancelled if it is still running, dropped if it is still waiting."""
+    try:
+        conn.settimeout(30)
+        req = json.loads(_read_line(conn).decode("utf-8"))
+        if req.get("token") != token:
+            raise PermissionError("bad token")
+        cmd, args = req["cmd"], req.get("args", [])
+        contract.check(cmd, args)        # only the contract's commands: never an arbitrary method
+    except Exception:
+        return _reply(conn, {"ok": False, "result": traceback.format_exc(limit=3)[-1500:], "s": 0})
+    if contract.COMMANDS[cmd].get("control"):
+        return _reply(conn, {"ok": True, "result": control(cmd), "s": 0})
+    if cmd == "ping" and CTL.status()["busy"] and REV:
+        # alive and busy: answer now (the tab and the MCP server check this before every command); an idle worker
+        # still answers from SolidWorks below, so a dead connection (SolidWorks closed) is noticed
+        return _reply(conn, {"ok": True, "result": {"rev": REV, "busy": True}, "s": 0})
+    job = {"conn": conn, "cmd": cmd, "args": args, "state": "queued", "id": None}
+    jobs.put(job)
+    try:
+        conn.settimeout(None)
+        while conn.recv(1):              # the client sends nothing more: b"" = it closed its end
+            pass
+    except OSError:                      # closed by the main thread after answering
+        pass
+    if job["state"] == "queued":
+        job["state"] = "gone"
+    elif job["state"] == "running":
+        CTL.cancel("client gone", job=job["id"])
+
+
+def execute(w, cmd, args):
+    """Run one command on the main thread. -> (ok, result, printed)."""
+    buf = io.StringIO()
+    if cmd == "ping":
+        global REV
+        REV = w.sw.RevisionNumber()
+        return True, {"rev": REV}, ""
+    cancellable = cmd == "run"
+    timeout = Worker.run_timeout(args) if cancellable else None
+    # CommandInProgress: out-of-process calls 0.15 ms instead of ~15 ms on 2019 (version note 45);
+    # always reset, or the user's SolidWorks stays in "command" mode
+    logged = cmd in LOGGED
+    try:
+        try:
+            w._before = None
+            CTL.begin(cmd, args, cancellable=cancellable, timeout=timeout)
+            w.sw.CommandInProgress = True
+            if logged:
+                daylog.begin(w.sw, T, name=f"swx {cmd}", args=args, once=False)
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                res = getattr(w, cmd)(args)
+        finally:
+            CTL.end()                    # disarm first: a stop can no longer land below
+            w.sw.CommandInProgress = False
+    except swctl.Cancelled as e:
+        CTL.end()                        # again, in case the stop landed inside the first end()
+        # an injected stop carries no message (only its class can be sent): the reason is in the control state
+        reason = (CTL.last or {}).get("stop") or str(e) or "user"
+        try:
+            w.sw.CommandInProgress = False
+        except Exception:
+            pass
+        left = w.stopped()
+        if logged:
+            daylog.end(w.sw, T, ok=False, error=f"stopped: {reason}")
+        last = CTL.last or {}
+        res = {"stopped": reason, "after_s": last.get("s"), "last_step": last.get("step"), **left}
+        if reason == "timeout":
+            res["hint"] = "the script ran past its timeout: split it into smaller steps or pass --timeout"
+        return False, res, buf.getvalue()
+    except Exception as e:
+        if logged:
+            daylog.end(w.sw, T, ok=False, error=f"{type(e).__name__}: {e}"[:300])
+        raise
+    if logged:
+        daylog.end(w.sw, T, ok=True)
+    return True, res, buf.getvalue()
+
+
+def serve(worker=None):
+    """worker: a stand-in for tests (tests/test_worker_stop.py); else the real one, connected to SolidWorks."""
+    global CTL
     os.makedirs(PANEL, exist_ok=True)
-    pythoncom.CoInitialize()
-    w = Worker()
+    if worker is None:
+        pythoncom.CoInitialize()
+    w = worker or Worker()
+    CTL = swctl.CTL = swctl.Control()
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.bind(("127.0.0.1", 0))
     srv.listen(64)       # background agents queue here while one command runs (swx.connect retries too)
     token = secrets.token_hex(16)
+    jobs = queue.Queue()
+
+    def accept():
+        while True:
+            conn, _ = srv.accept()
+            threading.Thread(target=reader, args=(conn, token, jobs), daemon=True).start()
+    threading.Thread(target=accept, daemon=True).start()
+
     with open(os.path.join(PANEL, "worker.json.tmp"), "w") as f:
         json.dump({"port": srv.getsockname()[1], "token": token, "pid": os.getpid()}, f)
     os.replace(os.path.join(PANEL, "worker.json.tmp"), os.path.join(PANEL, "worker.json"))
-    lock = threading.Lock()
-    while True:
-        conn, _ = srv.accept()
-        with conn, lock:            # one command at a time; COM stays on this thread
-            data = b""
-            while not data.endswith(b"\n"):
-                chunk = conn.recv(65536)
-                if not chunk:
-                    break
-                data += chunk
-            t0 = time.time()
-            buf = io.StringIO()
-            try:
-                req = json.loads(data.decode("utf-8"))
-                if req.get("token") != token:
-                    raise PermissionError("bad token")
-                cmd, args = req["cmd"], req.get("args", [])
-                contract.check(cmd, args)        # only the contract's commands: never an arbitrary method
-                if cmd == "ping":
-                    res, ok = {"rev": w.sw.RevisionNumber()}, True
-                else:
-                    # CommandInProgress: out-of-process calls 0.15 ms instead of ~15 ms on 2019 (version note 45);
-                    # always reset, or the user's SolidWorks stays in "command" mode
-                    w.sw.CommandInProgress = True
-                    logged = cmd in LOGGED
-                    if logged:
-                        daylog.begin(w.sw, T, name=f"swx {cmd}", args=args, once=False)
-                    try:
-                        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-                            res = getattr(w, cmd)(args)
-                    except Exception as e:
-                        if logged:
-                            daylog.end(w.sw, T, ok=False, error=f"{type(e).__name__}: {e}"[:300])
-                        raise
-                    finally:
-                        w.sw.CommandInProgress = False
-                    if logged:
-                        daylog.end(w.sw, T, ok=True)
-                    ok = True
-            except Exception:
-                res, ok = traceback.format_exc(limit=6)[-2500:], False
-            out = {"ok": ok, "result": res, "printed": buf.getvalue()[-6000:], "s": round(time.time() - t0, 3)}
-            conn.sendall((json.dumps(out, ensure_ascii=False, default=str) + "\n").encode("utf-8"))
+    while True:                          # one command at a time; COM stays on this thread
+        job = jobs.get()
+        if job["state"] == "gone":       # its caller stopped waiting before it started
+            continue
+        job["state"], job["id"] = "running", CTL._seq + 1
+        t0 = time.time()
+        try:
+            ok, res, printed = execute(w, job["cmd"], job["args"])
+        except BaseException:            # noqa: BLE001 - nothing may end the worker but its process
+            ok, res, printed = False, traceback.format_exc(limit=6)[-2500:], ""
+        job["state"] = "done"
+        _reply(job["conn"], {"ok": ok, "result": res, "printed": printed[-6000:], "s": round(time.time() - t0, 3)})
 
 
 if __name__ == "__main__":

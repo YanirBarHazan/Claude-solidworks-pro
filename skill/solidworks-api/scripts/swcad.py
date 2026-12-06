@@ -14,6 +14,11 @@ import re
 import pythoncom
 from win32com.client import VARIANT
 
+try:                    # progress + stop points in the warm worker (swctl.py); absent in an old project copy
+    from swctl import step as _step
+except ImportError:
+    def _step(*a, **k):
+        pass
 from sw_common import connect, new_doc, save_as, T, swconst
 
 C = swconst.constants
@@ -179,6 +184,7 @@ class PartBuilder:
         if os.environ.get("SWCAD_TRACE"):            # find the feature a hung build is stuck on
             import time
             print(f"   [{time.strftime('%H:%M:%S')}] {name}", flush=True)
+        _step(f"{spec[0] if spec and isinstance(spec[0], str) else 'feature'} {name}")   # progress + stop point
         if name in self.specs:
             raise RuntimeError(f"feature name used twice: {name}")
         self.specs[name] = spec

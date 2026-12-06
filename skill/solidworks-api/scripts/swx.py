@@ -6,9 +6,13 @@
     python swx.py fillet 2 [--edges selected|x|y|z] [--name N] [--var V]
     python swx.py save [--doc PATH]
     python swx.py snapshot [--doc PATH] [--out X.png] [--view iso|front|top|right]
-    python swx.py run my_script.py [--background]
+    python swx.py run my_script.py [--background] [--timeout S]
+    python swx.py status            what runs now, for how long, its last step (answers at once, also while busy)
+    python swx.py cancel            stop the running script at its next step; the worker stays up
     python swx.py ping
 --doc PATH works on that document without making it the active one (background agents).
+A `run` is stopped by `cancel`, by its timeout (default 600 s) or when this client is stopped (Ctrl+C, a killed
+process): the worker notices the closed connection. Its result then says `stopped` and what the script left.
 The commands and their arguments: contracts/worker_commands.json (checked here before sending).
 Prints JSON; exit code 1 when the command failed.
 """
@@ -17,9 +21,6 @@ import os
 import socket
 import sys
 import time
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import contract  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import contract  # noqa: E402
@@ -70,7 +71,16 @@ def call(cmd, args):
     with s:
         s.settimeout(None)
         if cmd == "run":                 # the worker runs in another folder: send the script's full path
-            args = [a if a.startswith("--") else os.path.abspath(a) for a in args]
+            args = list(args)
+            i = 0
+            while i < len(args):
+                if args[i] == "--timeout":
+                    i += 2
+                elif args[i].startswith("--"):
+                    i += 1
+                else:
+                    args[i] = os.path.abspath(args[i])
+                    break
         if "--doc" in args[:-1]:
             i = args.index("--doc")
             args = args[:i + 1] + [os.path.abspath(args[i + 1])] + args[i + 2:]

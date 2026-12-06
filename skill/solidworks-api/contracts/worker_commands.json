@@ -1,7 +1,7 @@
 {
   "contract": "worker_commands",
-  "version": 2,
-  "about": "The commands of the warm SolidWorks worker (scripts/swpanel_worker.py). One source of truth for the worker's dispatch, the swx.py client, the MCP server (mcp/server.py) and the tab's prompt; tests/test_contracts.py fails when any of them drifts from this file. Units: mm, mm2, mm3.",
+  "version": 3,
+  "about": "The commands of the warm SolidWorks worker (scripts/swpanel_worker.py). One source of truth for the worker's dispatch, the swx.py client, the MCP server (mcp/server.py) and the tab's prompt; tests/test_contracts.py fails when any of them drifts from this file. Units: mm, mm2, mm3. Commands marked control: true are answered at once by the worker's control thread, also while another command runs.",
   "commands": {
     "ping": {
       "summary": "Is the worker up and connected to SolidWorks?",
@@ -115,7 +115,7 @@
       "result": "{doc, saved, path, result}"
     },
     "run": {
-      "summary": "Run a Python script in the warm worker. Names ready in the script: sw, doc, c (sw_common), swcad, PartBuilder, T.",
+      "summary": "Run a Python script in the warm worker. Names ready in the script: sw, doc, c (sw_common), swcad, PartBuilder, T, and step(text, i, n) to report progress between steps. It can be stopped (cancel, a timeout, or the caller going away): the script stops at its next step, an open sketch is closed and the worker stays up.",
       "changes_model": true,
       "args": [
         {
@@ -128,6 +128,12 @@
           "name": "--background",
           "kind": "flag",
           "help": "documents the script creates stay hidden and never become the active one (background agents)"
+        },
+        {
+          "name": "--timeout",
+          "kind": "option",
+          "help": "seconds; the script is stopped after this long (default 600, 0 = none)",
+          "number": true
         }
       ],
       "result": "what the script printed"
@@ -160,6 +166,20 @@
         }
       ],
       "result": "{doc, png}"
+    },
+    "status": {
+      "summary": "What the worker is doing now: the command, how long it has run, its last step (progress); when idle, how the last command ended.",
+      "changes_model": false,
+      "control": true,
+      "args": [],
+      "result": "{busy, cmd, s, step, of, stop, last}"
+    },
+    "cancel": {
+      "summary": "Stop the running script at its next step; the worker stays up with its warm connection. Features already built stay in the model and are listed in the script's result.",
+      "changes_model": false,
+      "control": true,
+      "args": [],
+      "result": "{cancelled, reason, running}"
     }
   }
 }

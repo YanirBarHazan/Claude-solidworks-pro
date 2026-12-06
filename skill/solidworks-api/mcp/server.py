@@ -8,6 +8,7 @@ engineering method served as a tool so a model that never saw this skill still w
 Tools: one per worker command (tests/test_contracts.py checks they match the contract), plus engineering_guide
 (the method and references).
 """
+import asyncio
 import json
 import os
 import sys
@@ -22,13 +23,14 @@ sys.path.insert(0, SCRIPTS)
 
 import contract  # noqa: E402
 import swx  # noqa: E402
-from mcp.server.mcpserver import MCPServer  # noqa: E402
-from mcp.types import ToolAnnotations  # noqa: E402
+from mcp.server.mcpserver import Context, MCPServer  # noqa: E402
+from mcp.server.mcpserver import Image  # noqa: E402
+from mcp.types import TextContent, ToolAnnotations  # noqa: E402
 
 # the tool that serves each contract command (one each - checked by tests/test_contracts.py)
 TOOL_FOR = {"ping": "solidworks_status", "card": "model_card", "info": "model_info", "set": "set_globals",
             "fillet": "add_fillet", "save": "save_document", "run": "run_script",
-            "snapshot": "model_snapshot"}
+            "snapshot": "model_snapshot", "status": "worker_status", "cancel": "cancel_script"}
 
 INSTRUCTIONS = """You drive the user's running SolidWorks as a senior mechanical engineer would.
 Before any design work call engineering_guide("index") once and follow it. The rules that matter most:
@@ -39,6 +41,9 @@ Before any design work call engineering_guide("index") once and follow it. The r
 4. Every dimension you create is driven by a named global variable; name features and reference geometry.
 5. Never overwrite the user's hand edits silently; start with model_card to see what changed since last time.
 6. Before deleting, rebuilding or overwriting a file you did not create, stop and ask.
+7. A tool before a script: run_script only for what no tool does. Keep scripts short; call step("what", i, n)
+   between steps of a long one. A stopped script (cancel, timeout) leaves what it built: report it, ask.
+8. Two failed attempts at the same step: stop, say what you tried and what failed, and ask.
 Units: mm, mm2, mm3, kg."""
 
 server = MCPServer(name="solidworks", title="SolidWorks (Claude x SolidWorks)", instructions=INSTRUCTIONS,
@@ -47,11 +52,19 @@ READ = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=Fal
 CHANGE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 
 
+PROGRESS_EVERY = 2.0      # seconds between status polls while a script runs
+
+
 def _call(cmd, args):
     """Run one contract command in the worker (started on demand); the result as text for the model."""
-    if cmd != "ping" and not swx.ensure_worker():
+    return _call_raw(cmd, args)[0]
+
+
+def _call_raw(cmd, args):
+    """-> (text for the model, the command's raw result)."""
+    if cmd not in ("ping", "status", "cancel") and not swx.ensure_worker():
         return ("SolidWorks worker did not start: is SolidWorks open on this PC? "
-                "(the worker connects to the running instance)")
+                "(the worker connects to the running instance)"), None
     r = swx.call(cmd, args)
     out = []
     if r.get("printed"):
@@ -60,7 +73,7 @@ def _call(cmd, args):
     if res is not None:
         out.append(res if isinstance(res, str) else json.dumps(res, ensure_ascii=False, indent=1))
     out.append(f"[{'ok' if r.get('ok') else 'FAILED'} {r.get('s', 0)} s]")
-    return "\n".join(out)
+    return "\n".join(out), res
 
 
 @server.tool(name="solidworks_status", annotations=READ,
@@ -104,26 +117,62 @@ def save_document(doc: str | None = None) -> str:
     return _call("save", ["--doc", doc] if doc else [])
 
 
-@server.tool(name="model_snapshot", annotations=READ, description=contract.COMMANDS["snapshot"]["summary"])
+@server.tool(name="model_snapshot", annotations=READ, description=contract.COMMANDS["snapshot"]["summary"]
+             + " Returns the picture itself: look at it (a 1 mm sliver can pass every number).")
 def model_snapshot(doc: str | None = None, out: str | None = None,
-                   view: Literal["iso", "front", "top", "right"] = "iso") -> str:
+                   view: Literal["iso", "front", "top", "right"] = "iso") -> list[TextContent | Image]:
     args = (["--doc", doc] if doc else []) + (["--out", out] if out else []) + ["--view", view]
-    return _call("snapshot", args)
+    text, res = _call_raw("snapshot", args)
+    png = res.get("png") if isinstance(res, dict) else None
+    out_ = [TextContent(type="text", text=text)]
+    if png and os.path.exists(png):
+        out_.append(Image(path=png))
+    return out_
 
 
 @server.tool(name="run_script", annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,
                                                              openWorldHint=False),
              description=contract.COMMANDS["run"]["summary"]
              + " Pass the Python code itself. Use the library (PartBuilder links every dimension to a global; "
-               "engineering_guide('library')) rather than raw API calls.")
-def run_script(code: str, label: str = "script") -> str:
+               "engineering_guide('library')) rather than raw API calls. timeout_s: stopped after this long "
+               "(0 = none). Cancelling this call stops the script too.")
+async def run_script(code: str, label: str = "script", timeout_s: float = 600, ctx: Context | None = None) -> str:
     d = os.path.join(os.path.expanduser("~"), ".solidworks-api", "mcp", "scripts")
     os.makedirs(d, exist_ok=True)
     safe = "".join(ch for ch in label if ch.isalnum() or ch in "-_")[:40] or "script"
     path = os.path.join(d, f"{time.strftime('%Y%m%d-%H%M%S')}_{safe}.py")
     with open(path, "w", encoding="utf-8") as f:
         f.write(code)
-    return _call("run", [path])
+    job = asyncio.ensure_future(asyncio.to_thread(_call, "run", [path, "--timeout", repr(float(timeout_s))]))
+    seen = None
+    try:
+        while True:
+            done, _ = await asyncio.wait({job}, timeout=PROGRESS_EVERY)
+            if done:
+                return job.result()
+            st = await asyncio.to_thread(swx.call, "status", [])
+            r = st.get("result") or {}
+            msg = r.get("step")
+            if ctx is not None and r.get("busy") and msg and msg != seen:
+                seen = msg
+                of = r.get("of") or [None, None]
+                try:
+                    await ctx.report_progress(of[0] or r.get("steps", 0), of[1], f"{msg} ({r.get('s')} s)")
+                except Exception:   # the client asked for no progress: fine
+                    pass
+    except asyncio.CancelledError:      # the client cancelled this call: stop the script in the worker too
+        await asyncio.to_thread(swx.call, "cancel", [])
+        raise
+
+
+@server.tool(name="worker_status", annotations=READ, description=contract.COMMANDS["status"]["summary"])
+def worker_status() -> str:
+    return _call("status", [])
+
+
+@server.tool(name="cancel_script", annotations=CHANGE, description=contract.COMMANDS["cancel"]["summary"])
+def cancel_script() -> str:
+    return _call("cancel", [])
 
 
 GUIDE = {"index": "SKILL.md", "library": "SKILL.md"}

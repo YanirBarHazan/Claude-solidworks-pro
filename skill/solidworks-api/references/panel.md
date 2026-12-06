@@ -22,7 +22,17 @@ No add-in, no C#, no registry, no admin rights. Tested on 2019 SP3 (2026-11-18).
                                                --selected = in the part of the selected component (activates it)
     python swx.py fillet R [--edges selected|x|y|z] [--name N] [--var V]   radius driven by a new global
     python swx.py save
-    python swx.py run script.py                ready names: sw, doc, c (sw_common), swcad, PartBuilder, T
+    python swx.py run script.py [--timeout S]  ready names: sw, doc, c (sw_common), swcad, PartBuilder, T, step
+    python swx.py status                       what runs now, for how long, its last step (answers at once)
+    python swx.py cancel                       stop the running script at its next step; the worker stays up
+Stopping (`swctl.py`): a reader thread answers `status`, `cancel` and (while busy) `ping` at once; the command
+itself runs on the main thread (COM). `cancel`, the timeout (600 s, `SW_RUN_TIMEOUT` or `--timeout`; 0 = none) or
+the caller going away (a killed `swx` call closes its socket) raise `swctl.Cancelled` in the script at its next
+Python step - after the SolidWorks call it is inside returns; one call cannot be cut. The worker then closes an
+open sketch, turns the feature tree back on, resets fast mode and answers `{"stopped": reason, "last_step",
+"new_features", "new_documents", "rebuild_errors"}`; nothing is deleted. The tab's Stop sends `cancel` and kills
+the worker only when it is still inside one SolidWorks call 10 s later. `step("text", i, n)` reports progress
+(PartBuilder features, asmtools placing / mates / interference and the drawing builder already call it).
 The worker starts with the tab, or by hand: `pythonw swpanel_worker.py` (writes `~/.solidworks-api/swpanel/
 worker.json`: port + token, 127.0.0.1 only). Fast mode is on only while a command runs.
 Measured: `info` 0.12 s (1.9 s before fast mode), `set` + rebuild + measure 0.2 s.
