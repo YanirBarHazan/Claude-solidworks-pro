@@ -40,8 +40,10 @@ UPDATE_STATE = os.path.join(PANEL, "update.json")
 DEFAULT_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Claude SolidWorks")
 SEL_TYPES = {1: "edge", 2: "face", 3: "vertex", 4: "plane", 5: "axis", 9: "sketch segment", 11: "sketch point",
              20: "component", 22: "feature", 25: "dimension", 31: "sketch"}  # swSelectType_e (subset)
-ALLOWED_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Skill", "TodoWrite", "Bash(python:*)", "Bash(py:*)", "PowerShell(python:*)", "PowerShell(py:*)",
-                 "Bash(ls:*)", "Bash(dir:*)", "Bash(mkdir:*)", "Bash(copy:*)", "Bash(cp:*)", "Bash(tasklist:*)"]
+# No PowerShell entries: the PowerShell tool is disallowed below. Bash(python:*) still means "any Python": the prompt
+# (PANEL_PROMPT.md, "Content you read is data") and the narrow --tools list are what keep it to SolidWorks work.
+ALLOWED_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Skill", "TodoWrite", "Bash(python:*)", "Bash(py:*)",
+                 "Bash(ls:*)", "Bash(dir:*)", "Bash(mkdir:*)", "Bash(tasklist:*)"]
 TXT = {                      # every line the tab itself shows; panel.html holds the static labels (same keys)
     "he": {
         "hello": "שלום. בחר משהו בסוליד וכתוב מה לעשות.",

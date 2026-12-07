@@ -6,6 +6,7 @@ Commands: contracts/worker_commands.json (ping, card, info, set, fillet, save, s
 only those; tests/test_contracts.py keeps this file, swx.py, the MCP server and the tab's prompt in step with it.
 """
 import contextlib
+import hmac
 import io
 import json
 import os
@@ -519,7 +520,9 @@ class Worker:
     def run(self, args):
         background = "--background" in args
         args = [a for a in args if a != "--background"]
-        path = args[0]
+        path = os.path.abspath(args[0])
+        if not (path.lower().endswith(".py") and os.path.isfile(path)):   # only a Python file on disk, nothing else
+            raise ValueError(f"run: not a .py file: {path}")
         ns = {"__name__": "__main__", "__file__": path, "sw": self.sw, "c": c, "swcad": swcad,
               "PartBuilder": swcad.PartBuilder, "T": T}
         try:
@@ -540,6 +543,9 @@ class Worker:
         return None
 
 
+MAX_REQUEST = 1 << 20
+
+
 def serve():
     os.makedirs(PANEL, exist_ok=True)
     pythoncom.CoInitialize()
@@ -548,24 +554,35 @@ def serve():
     srv.bind(("127.0.0.1", 0))
     srv.listen(64)       # background agents queue here while one command runs (swx.connect retries too)
     token = secrets.token_hex(16)
-    with open(os.path.join(PANEL, "worker.json.tmp"), "w") as f:
+    tmp = os.path.join(PANEL, "worker.json.tmp")
+    # owner-only where the OS honours it (on Windows the profile folder's ACL already keeps other users out)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
         json.dump({"port": srv.getsockname()[1], "token": token, "pid": os.getpid()}, f)
     os.replace(os.path.join(PANEL, "worker.json.tmp"), os.path.join(PANEL, "worker.json"))
     lock = threading.Lock()
     while True:
         conn, _ = srv.accept()
         with conn, lock:            # one command at a time; COM stays on this thread
+            # a client that connects and sends nothing (or too much) must not hold the worker: 10 s, 1 MB
+            conn.settimeout(10)
             data = b""
-            while not data.endswith(b"\n"):
-                chunk = conn.recv(65536)
-                if not chunk:
-                    break
-                data += chunk
+            try:
+                while not data.endswith(b"\n") and len(data) <= MAX_REQUEST:
+                    chunk = conn.recv(65536)
+                    if not chunk:
+                        break
+                    data += chunk
+            except OSError:
+                continue
+            if len(data) > MAX_REQUEST:
+                continue
+            conn.settimeout(None)
             t0 = time.time()
             buf = io.StringIO()
             try:
                 req = json.loads(data.decode("utf-8"))
-                if req.get("token") != token:
+                if not hmac.compare_digest(str(req.get("token", "")).encode(), token.encode()):
                     raise PermissionError("bad token")
                 cmd, args = req["cmd"], req.get("args", [])
                 contract.check(cmd, args)        # only the contract's commands: never an arbitrary method
