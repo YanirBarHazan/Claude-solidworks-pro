@@ -60,12 +60,14 @@ def idle(timeout=15):
     return wait(lambda st: st.get("busy") is False, timeout)
 
 
-# a hidden part with many small features: each one is a stop point (PartBuilder reports it as a step)
+# a hidden part with many small features: each one is a stop point (PartBuilder reports it as a step).
+# A round plate: circles in a hidden part are verified; rectangles in a hidden part crashed SolidWorks
+# (2026-12-07, CreateCenterRectangle "The server threw an exception") - probe_rect() looks into that.
 MANY = '''
-p = {"W": 120.0, "H": 80.0, "T": 4.0}
+p = {"D": 150.0, "T": 4.0}
 pb = PartBuilder(sw, p)
 with pb.sketch("Front Plane", "SK_PLATE") as s:
-    s.rect(0, 0, "W", "H")
+    s.circle(0, 0, "D")
 pb.extrude("SK_PLATE", "T", "PLATE")
 for i in range(60):
     x, y = -50 + (i % 10) * 11, -25 + (i // 10) * 10
@@ -115,10 +117,11 @@ def main():
     took = round(time.time() - t0, 2)
     res = (box.get("r") or {}).get("result") or {}
     check("cancel stops the build", isinstance(res, dict) and res.get("stopped") == "user", result=res, cancel=c)
-    check("cancel lands quickly (< 5 s)", took < 5, seconds=took)
-    check("stopped build is reported (new document listed)", bool(res.get("new_documents")), result=res)
-    check("no sketch left open / no rebuild errors", not res.get("cleanup_error") and not res.get("rebuild_errors"),
-          result=res)
+    stopped = isinstance(res, dict) and bool(res.get("stopped"))
+    check("cancel lands quickly (< 5 s)", stopped and took < 5, seconds=took)
+    check("stopped build is reported (new document listed)", stopped and bool(res.get("new_documents")), result=res)
+    check("no sketch left open / no rebuild errors", stopped and not res.get("cleanup_error")
+          and not res.get("rebuild_errors"), result=res)
     st, _ = idle()
     check("worker idle and alive after the stop", st is not None and swx.call("ping", []).get("ok"))
 
@@ -163,9 +166,62 @@ def main():
               f"mate errors={len(res.get('mate_errors', []))}  {round(time.time() - t0, 1)} s")
     else:
         print("SKIP  asm_check (open an assembly and run again to include it)")
+    probe_rect()
+    if active_before not in ("", "-"):
+        back = script("back.py", f"sw.ActivateDoc3({active_before!r}, False, 0, 0)\n")
+        swx.call("run", [back])
     active_after = (swx.call("run", [who]).get("printed") or "").strip()
     check("the user's active document is unchanged", active_before == active_after,
           before=active_before, after=active_after)
+
+
+PROBE = r'''
+import json
+out = {}
+def attempt(name, fn, add_to_db=False):
+    doc = c.new_doc(sw, "part")
+    sm = doc.SketchManager
+    try:
+        c.select(doc, "Front Plane", "PLANE")
+        sm.InsertSketch(True)
+        sm.AddToDB = add_to_db
+        r = fn(sm)
+        n = len(r) if isinstance(r, (tuple, list)) else (0 if r is None else 1)
+        out[name] = f"ok ({n} segments)" if n else "returned None"
+    except Exception as e:
+        out[name] = repr(e)[:160]
+    finally:
+        try:
+            sm.AddToDB = False
+            sm.InsertSketch(True)
+        except Exception:
+            pass
+        sw.CloseDoc(doc.GetTitle())
+attempt("circle", lambda sm: sm.CreateCircleByRadius(0, 0, 0, 0.01))
+attempt("line", lambda sm: sm.CreateLine(0, 0, 0, 0.05, 0, 0))
+attempt("center_rect", lambda sm: sm.CreateCenterRectangle(0, 0, 0, 0.05, 0.03, 0))
+attempt("center_rect_addtodb", lambda sm: sm.CreateCenterRectangle(0, 0, 0, 0.05, 0.03, 0), True)
+attempt("corner_rect", lambda sm: sm.CreateCornerRectangle(-0.05, -0.03, 0, 0.05, 0.03, 0))
+attempt("corner_rect_addtodb", lambda sm: sm.CreateCornerRectangle(-0.05, -0.03, 0, 0.05, 0.03, 0), True)
+print("PROBE" + json.dumps(out))
+'''
+
+
+def probe_rect():
+    """Which sketch calls work in a hidden part (--background) and in a visible one. Information for the fix,
+    not pass / fail: one line per call."""
+    p = script("probe.py", PROBE)
+    found = {}
+    for mode, args in (("hidden", [p, "--background"]), ("visible", [p])):
+        r = swx.call("run", args)
+        line = next((ln for ln in (r.get("printed") or "").splitlines() if ln.startswith("PROBE")), None)
+        got = json.loads(line[5:]) if line else {"error": str(r.get("result"))[:300]}
+        found[mode] = got
+        for k, v in got.items():
+            print(f"INFO  {mode:7} {k:22} {v}")
+    results.append({"check": "probe: sketch calls hidden / visible", "ok": True, "info": True, "found": found})
+    who = script("active2.py", "d = sw.ActiveDoc\nprint(T(d, 'IModelDoc2').GetTitle() if d is not None else '-')\n")
+    return (swx.call("run", [who]).get("printed") or "").strip()
 
 
 def cleanup():
@@ -182,11 +238,12 @@ if __name__ == "__main__":
         main()
     finally:
         cleanup()
-        ok = sum(r["ok"] for r in results)
-        print(f"\n{ok} / {len(results)} passed in {time.time() - t0:.0f} s")
+        real = [r for r in results if not r.get("info")]
+        ok = sum(r["ok"] for r in real)
+        print(f"\n{ok} / {len(real)} passed in {time.time() - t0:.0f} s")
         os.makedirs(os.path.dirname(REPORT), exist_ok=True)
         with open(REPORT, "w", encoding="utf-8") as f:
             json.dump({"when": time.strftime("%Y-%m-%d %H:%M"), "results": results}, f, ensure_ascii=False,
                       indent=1, default=str)
         print("report:", REPORT)
-        sys.exit(0 if results and ok == len(results) else 1)
+        sys.exit(0 if real and ok == len(real) else 1)
