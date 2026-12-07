@@ -574,12 +574,21 @@ class Worker:
         return v if v > 0 else None
 
     # ---------- after a stop ----------
+    def open_docs(self):
+        """Every open document (the GetFirstDocument / GetNext walk used across the library)."""
+        out, d = [], self.sw.GetFirstDocument()
+        while d is not None:
+            d = T(d, "IModelDoc2")
+            out.append(d)
+            d = d.GetNext()
+        return out
+
     def mark(self):
         """What exists before a script runs: open documents and the active document's top-level features."""
         m = {"docs": set(), "active": None, "features": set()}
         try:
-            for d in self.sw.GetDocuments() or ():
-                m["docs"].add(T(d, "IModelDoc2").GetTitle())
+            for d in self.open_docs():
+                m["docs"].add(d.GetTitle())
             doc = self.sw.ActiveDoc
             if doc is not None:
                 doc = T(doc, "IModelDoc2")
@@ -591,12 +600,12 @@ class Worker:
 
     def stopped(self):
         """Leave SolidWorks usable after a script was stopped mid-way, and say what it left behind. Nothing is
-        deleted: what was built stays (the user decides)."""
+        deleted (the user decides), and nothing is rebuilt: a forced rebuild of the user's big assembly could take
+        minutes. Error codes are read as they stand; documents the script did not touch are left alone."""
         rep = {"closed_sketch": False, "new_features": [], "new_documents": [], "rebuild_errors": []}
         before = getattr(self, "_before", None) or {"docs": set(), "active": None, "features": set()}
         try:
-            for d in self.sw.GetDocuments() or ():
-                d = T(d, "IModelDoc2")
+            for d in self.open_docs():
                 sm = d.SketchManager
                 if sm is not None and sm.ActiveSketch is not None:   # stopped inside a sketch: close it
                     sm.InsertSketch(True)
@@ -607,19 +616,18 @@ class Worker:
                     pass
                 if d.GetTitle() not in before["docs"]:
                     rep["new_documents"].append(d.GetTitle())
+                    rep["rebuild_errors"] += [[d.GetTitle()] + e for e in self.errors(d)]
             doc = self.sw.ActiveDoc
             if doc is not None:
                 doc = T(doc, "IModelDoc2")
-                doc.ClearSelection2(True)
                 if doc.GetTitle() == before["active"]:
                     rep["new_features"] = [f["name"] for f in self.features(doc, 100000)
                                            if f["name"] not in before["features"]]
-                doc.ForceRebuild3(False)
-                rep["rebuild_errors"] = self.errors(doc)
+                    if rep["new_features"]:           # the script built in the user's document
+                        rep["rebuild_errors"] += [[doc.GetTitle()] + e for e in self.errors(doc)]
         except Exception as e:
             rep["cleanup_error"] = f"{type(e).__name__}: {e}"[:300]
         return rep
-
 
 def _read_line(conn):
     data = b""

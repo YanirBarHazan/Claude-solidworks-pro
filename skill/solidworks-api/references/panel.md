@@ -33,6 +33,10 @@ open sketch, turns the feature tree back on, resets fast mode and answers `{"sto
 "new_features", "new_documents", "rebuild_errors"}`; nothing is deleted. The tab's Stop sends `cancel` and kills
 the worker only when it is still inside one SolidWorks call 10 s later. `step("text", i, n)` reports progress
 (PartBuilder features, asmtools placing / mates / interference and the drawing builder already call it).
+Before a `run` the worker checks the script (`scriptcheck.py`): a syntax error or a misspelled library call is
+refused with "did you mean ..." and nothing runs; a failure answers with the script's line, the library frame and
+the matching pitfall. Background agents' commands wait behind the user's (`SWX_PRIORITY=low`).
+Live check of all of this on a real SolidWorks (a minute, hidden documents only): `python live_worker_test.py`.
 The worker starts with the tab, or by hand: `pythonw swpanel_worker.py` (writes `~/.solidworks-api/swpanel/
 worker.json`: port + token, 127.0.0.1 only). Fast mode is on only while a command runs.
 Measured: `info` 0.12 s (1.9 s before fast mode), `set` + rebuild + measure 0.2 s.

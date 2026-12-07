@@ -111,8 +111,8 @@ class FakeSW:
     def RevisionNumber(self):
         return "33.1.0"
 
-    def GetDocuments(self):
-        return []
+    def GetFirstDocument(self):
+        return None
 
 
 @pytest.fixture()
