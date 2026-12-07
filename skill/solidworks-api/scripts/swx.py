@@ -14,6 +14,7 @@
 A `run` is stopped by `cancel`, by its timeout (default 600 s) or when this client is stopped (Ctrl+C, a killed
 process): the worker notices the closed connection. Its result then says `stopped` and what the script left.
 The commands and their arguments: contracts/worker_commands.json (checked here before sending).
+SWX_PRIORITY=low (set by the tab for its background agents): the worker serves the user's waiting commands first.
 Prints JSON; exit code 1 when the command failed.
 """
 import json
@@ -84,7 +85,10 @@ def call(cmd, args):
         if "--doc" in args[:-1]:
             i = args.index("--doc")
             args = args[:i + 1] + [os.path.abspath(args[i + 1])] + args[i + 2:]
-        s.sendall((json.dumps({"token": w["token"], "cmd": cmd, "args": args}) + "\n").encode("utf-8"))
+        req = {"token": w["token"], "cmd": cmd, "args": args}
+        if os.environ.get("SWX_PRIORITY") == "low":     # background agents: the user's own requests go first
+            req["prio"] = 1
+        s.sendall((json.dumps(req) + "\n").encode("utf-8"))
         data = b""
         while not data.endswith(b"\n"):
             chunk = s.recv(65536)

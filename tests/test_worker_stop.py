@@ -220,7 +220,8 @@ def test_script_errors_still_come_back_as_errors(worker):
     swx = worker.swx
     bad = script(worker.dir, "bad.py", "raise ValueError('boom')\n")
     r = swx.call("run", [bad])
-    assert r["ok"] is False and "boom" in r["result"]
+    assert r["ok"] is False and r["result"]["error"] == "ValueError: boom"
+    assert r["result"]["script_line"] == "line 1: raise ValueError('boom')"
     assert swx.call("status", [])["result"]["busy"] is False
 
 
@@ -263,3 +264,42 @@ def test_mcp_run_script_finishes_and_a_cancelled_call_stops_the_script(worker, m
         time.sleep(0.05)
     st = worker.swx.call("status", [])["result"]
     assert not st["busy"] and st["last"]["stop"] in ("user", "client gone")
+
+
+def test_a_misspelled_library_call_is_refused_before_anything_runs(worker):
+    swx = worker.swx
+    typo = script(worker.dir, "typo.py", "print('ran')\npb = PartBuilder(sw, {})\npb.extrud('SK', 5, 'BASE')\n")
+    r = swx.call("run", [typo])
+    assert r["ok"] is False and r["result"]["ran"] is False
+    assert "pb.extrud" in r["result"]["refused"] and "did you mean extrude" in r["result"]["refused"]
+    assert "ran" not in r["printed"]                               # not one line of it ran
+
+
+def test_a_script_saved_with_a_bom_runs(worker):
+    p = worker.dir / "bom.py"
+    p.write_bytes("\ufeffprint('bom ok')\n".encode("utf-8"))
+    r = worker.swx.call("run", [str(p)])
+    assert r["ok"] and "bom ok" in r["printed"]
+
+
+def test_the_users_commands_go_before_background_agents(worker, monkeypatch):
+    """8 agents queued must not make the user's small change wait for all of them (only for the one running)."""
+    swx = worker.swx
+    order = worker.dir / "order.txt"
+    gate = worker.dir / "gate"
+    hold = script(worker.dir, "hold.py",
+                  f"import os, time\nwhile not os.path.exists({str(gate)!r}):\n    time.sleep(0.02)\n")
+    agent = script(worker.dir, "agent.py", f"open({str(order)!r}, 'a').write('agent ')\n")
+    user = script(worker.dir, "user.py", f"open({str(order)!r}, 'a').write('user ')\n")
+    t0, _ = in_background(swx.call, "run", [hold])
+    wait_busy(swx)
+    monkeypatch.setenv("SWX_PRIORITY", "low")
+    t1, _ = in_background(swx.call, "run", [agent])             # the agent asks first
+    time.sleep(0.3)
+    monkeypatch.delenv("SWX_PRIORITY")
+    t2, _ = in_background(swx.call, "run", [user])              # the user asks second
+    time.sleep(0.3)
+    gate.write_text("go")
+    for t in (t0, t1, t2):
+        t.join(10)
+    assert order.read_text() == "user agent "

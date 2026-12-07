@@ -8,6 +8,7 @@ runs (swctl.py: stop, timeout, progress); tests/test_contracts.py keeps this fil
 """
 import contextlib
 import io
+import itertools
 import json
 import os
 import queue
@@ -30,6 +31,7 @@ import contract  # noqa: E402
 import daylog  # noqa: E402
 import sw_common as c  # noqa: E402
 import swcad  # noqa: E402
+import scriptcheck  # noqa: E402
 import swctl  # noqa: E402
 from sw_common import T  # noqa: E402
 
@@ -42,6 +44,7 @@ LOGGED = {n for n, spec in contract.COMMANDS.items() if spec["changes_model"]}
 RUN_TIMEOUT = float(os.environ.get("SW_RUN_TIMEOUT", "600")) or None   # seconds; a stuck script is stopped
 CTL = None      # swctl.Control, set by serve()
 REV = None      # SolidWorks revision, from the last ping
+_ORDER = itertools.count()      # arrival order inside one priority
 
 
 def r3(v, k=MM):
@@ -525,24 +528,18 @@ class Worker:
     def run(self, args):
         """run SCRIPT [--background] [--timeout S]. The script can be stopped (swctl): at its next Python step
         it raises swctl.Cancelled; stopped() then closes what it left open and lists what it built."""
-        rest, i = [], 0
-        while i < len(args):                 # --timeout S is read by execute() (run_timeout)
-            if args[i] == "--timeout":
-                i += 2
-                continue
-            if args[i] != "--background":
-                rest.append(args[i])
-            i += 1
         background = "--background" in args
-        path = rest[0]
+        path = Worker.script_path(args)          # --timeout S is read by execute() (run_timeout)
         ns = {"__name__": "__main__", "__file__": path, "sw": self.sw, "c": c, "swcad": swcad,
               "PartBuilder": swcad.PartBuilder, "T": T, "step": swctl.step}
         try:
             ns["doc"] = self.active()
         except RuntimeError:
             ns["doc"] = None
-        with open(path, encoding="utf-8") as f:
-            code = compile(f.read(), path, "exec")
+        with open(path, encoding="utf-8-sig") as f:          # -sig: a file saved with a BOM still runs
+            source = f.read()
+        scriptcheck.precheck(source, path)       # typos in library calls / syntax: refused before SolidWorks moves
+        code = compile(source, path, "exec")
         self._before = self.mark()
         old_bg = c.BACKGROUND
         c.BACKGROUND = background
@@ -553,6 +550,19 @@ class Worker:
                 raise RuntimeError(f"script exit {e.code}")
         finally:
             c.BACKGROUND = old_bg
+        return None
+
+    @staticmethod
+    def script_path(args):
+        """The script of `run [--background] [--timeout S] SCRIPT` (options in any order)."""
+        i = 0
+        while i < len(args):
+            if args[i] == "--timeout":
+                i += 2
+            elif args[i].startswith("--"):
+                i += 1
+            else:
+                return args[i]
         return None
 
     @staticmethod
@@ -660,7 +670,8 @@ def reader(conn, token, jobs):
         # still answers from SolidWorks below, so a dead connection (SolidWorks closed) is noticed
         return _reply(conn, {"ok": True, "result": {"rev": REV, "busy": True}, "s": 0})
     job = {"conn": conn, "cmd": cmd, "args": args, "state": "queued", "id": None}
-    jobs.put(job)
+    prio = 1 if req.get("prio") == 1 else 0     # 0 = the user (tab, Claude Code, MCP), 1 = background agents
+    jobs.put((prio, next(_ORDER), job))         # same priority: first come, first served
     try:
         conn.settimeout(None)
         while conn.recv(1):              # the client sends nothing more: b"" = it closed its end
@@ -713,9 +724,15 @@ def execute(w, cmd, args):
         if reason == "timeout":
             res["hint"] = "the script ran past its timeout: split it into smaller steps or pass --timeout"
         return False, res, buf.getvalue()
+    except scriptcheck.ScriptCheckError as e:          # nothing ran
+        if logged:
+            daylog.end(w.sw, T, ok=False, error=f"script check: {e}"[:300])
+        return False, {"refused": str(e), "ran": False}, buf.getvalue()
     except Exception as e:
         if logged:
             daylog.end(w.sw, T, ok=False, error=f"{type(e).__name__}: {e}"[:300])
+        if cmd == "run":       # the script's own line, the library frame, a matching pitfall - not a raw traceback
+            return False, scriptcheck.explain(e, Worker.script_path(args)), buf.getvalue()
         raise
     if logged:
         daylog.end(w.sw, T, ok=True)
@@ -734,7 +751,7 @@ def serve(worker=None):
     srv.bind(("127.0.0.1", 0))
     srv.listen(64)       # background agents queue here while one command runs (swx.connect retries too)
     token = secrets.token_hex(16)
-    jobs = queue.Queue()
+    jobs = queue.PriorityQueue()     # the user's commands before background agents' (swx SWX_PRIORITY)
 
     def accept():
         while True:
@@ -746,7 +763,7 @@ def serve(worker=None):
         json.dump({"port": srv.getsockname()[1], "token": token, "pid": os.getpid()}, f)
     os.replace(os.path.join(PANEL, "worker.json.tmp"), os.path.join(PANEL, "worker.json"))
     while True:                          # one command at a time; COM stays on this thread
-        job = jobs.get()
+        _prio, _n, job = jobs.get()
         if job["state"] == "gone":       # its caller stopped waiting before it started
             continue
         job["state"], job["id"] = "running", CTL._seq + 1

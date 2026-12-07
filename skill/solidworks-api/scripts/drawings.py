@@ -59,7 +59,7 @@ def standard_template(sw):
 
 
 def sheet_format_file(sw, paper, style="iso"):
-    """<install>\lang\english\sheetformat\a3 - iso.slddrt (style: iso, din, jis, bsi, gb ...)."""
+    r"""<install>\lang\english\sheetformat\a3 - iso.slddrt (style: iso, din, jis, bsi, gb ...)."""
     name = f"{paper.lower()} - {style}.slddrt"
     for folder in (sw.GetUserPreferenceStringValue(_const("swFileLocationsSheetFormat", 0)) or "").split(";"):
         hit = os.path.join(folder.strip(), name)

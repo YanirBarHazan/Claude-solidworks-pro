@@ -565,6 +565,7 @@ class Bridge:
         log(f"agent {a.id} {a.name!r} started")
         return subprocess.Popen(cmd, cwd=conv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+                                env=dict(os.environ, SWX_PRIORITY="low"),   # the user's own requests go first
                                 creationflags=subprocess.CREATE_NO_WINDOW)
 
     def start_agents(self, items):
