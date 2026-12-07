@@ -363,12 +363,12 @@ def held_stats(doc):
     return r
 
 
-def check_held(doc, fixed_ok=None, recursive=True, log=True):
+def check_held(doc, fixed_ok=None, recursive=True, log=True, raise_on_fail=True):
     """Rule 3 gate: in every assembly (and every sub-assembly file, once) at most ONE component is Fixed (the skeleton
     / base) and none floats (no Fix, no mates). Raises RuntimeError on a violation, so a build cannot report success.
     fixed_ok="<reason>": the user approved computed-transform placement (assemblies.md table, e.g. 700+ repeats on
     2019) - fixed components then pass, the reason is logged and must be told to the user. Floating never passes.
-    Returns one dict per assembly checked."""
+    Returns one dict per assembly checked. raise_on_fail=False: no raise, each failing dict has "why" (a report)."""
     out, todo, seen, bad = [], [doc], set(), []
     while todo:
         d = todo.pop(0)
@@ -389,6 +389,7 @@ def check_held(doc, fixed_ok=None, recursive=True, log=True):
             if r["floating"]:
                 why.append(f"{len(r['floating'])} floating ({', '.join(r['floating'][:5])}) - no Fix and no mates")
             bad.append(f"{r['name']}: " + "; ".join(why))
+            r["why"] = "; ".join(why)
         if recursive:
             todo += r["subs"]
         r["subs"] = len(r["subs"])
@@ -405,7 +406,7 @@ def check_held(doc, fixed_ok=None, recursive=True, log=True):
                 reviewlog.record("assembly", r["name"], [("held by mates (rule 3)", r["ok"], detail)])
         except Exception:
             pass
-    if bad:
+    if bad and raise_on_fail:
         raise RuntimeError("HOLD FAIL " + " | ".join(bad))
     return out
 

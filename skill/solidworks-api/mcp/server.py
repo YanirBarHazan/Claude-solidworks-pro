@@ -30,7 +30,8 @@ from mcp.types import TextContent, ToolAnnotations  # noqa: E402
 # the tool that serves each contract command (one each - checked by tests/test_contracts.py)
 TOOL_FOR = {"ping": "solidworks_status", "card": "model_card", "info": "model_info", "set": "set_globals",
             "fillet": "add_fillet", "save": "save_document", "run": "run_script",
-            "snapshot": "model_snapshot", "status": "worker_status", "cancel": "cancel_script"}
+            "snapshot": "model_snapshot", "status": "worker_status", "cancel": "cancel_script",
+            "asm_check": "assembly_check"}
 
 INSTRUCTIONS = """You drive the user's running SolidWorks as a senior mechanical engineer would.
 Before any design work call engineering_guide("index") once and follow it. The rules that matter most:
@@ -163,6 +164,12 @@ async def run_script(code: str, label: str = "script", timeout_s: float = 600, c
     except asyncio.CancelledError:      # the client cancelled this call: stop the script in the worker too
         await asyncio.to_thread(swx.call, "cancel", [])
         raise
+
+
+@server.tool(name="assembly_check", annotations=READ, description=contract.COMMANDS["asm_check"]["summary"])
+def assembly_check(interference: bool = False, full: bool = False, doc: str | None = None) -> str:
+    return _call("asm_check", (["--interference"] if interference else []) + (["--full"] if full else [])
+                 + (["--doc", doc] if doc else []))
 
 
 @server.tool(name="worker_status", annotations=READ, description=contract.COMMANDS["status"]["summary"])

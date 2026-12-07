@@ -4,7 +4,10 @@
 Why: everything outside `set` / `fillet` is a script Claude writes, runs, fixes and runs again - most of the time a
 small change takes goes there. Each tool below is one contract command (worker, `swx`, MCP, tab prompt - kept in
 step by `tests/test_contracts.py`), atomic where SolidWorks allows it, and answers with fixed fields: what changed,
-before / after numbers, `rebuild_errors`, `saved`. Done first (2026-12-06): stop / timeout / progress (`swctl.py`).
+before / after numbers, `rebuild_errors`, `saved`. Done first (2026-12-06): stop / timeout / progress (`swctl.py`),
+the script check before a run and explained failures (`scriptcheck.py`), the user's commands before agents'.
+2026-12-07: `asm_check` (rows 1, 4, 5: read-only, over the live-tested asmtools checks) - live check pending
+(`scripts/live_worker_test.py` with an assembly open).
 Each tool ships only after a live run on 2019 and 2025 with its numbers checked. **A** = first batch.
 
 | # | Tool | What it does | Answers with |

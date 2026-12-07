@@ -303,3 +303,63 @@ def test_the_users_commands_go_before_background_agents(worker, monkeypatch):
     for t in (t0, t1, t2):
         t.join(10)
     assert order.read_text() == "user agent "
+
+
+# ---------------------------------------------------------------- asm_check (read-only assembly health)
+class FakeAsm:
+    def GetType(self):
+        return 2
+
+    def GetTitle(self):
+        return "FRAME.SLDASM"
+
+
+def test_asm_check_reports_hold_mates_and_interference(worker, monkeypatch):
+    fake = types.SimpleNamespace(
+        check_held=lambda doc, log, raise_on_fail: [
+            {"name": "FRAME.SLDASM", "ok": False, "fixed": [f"BEAM-{i}" for i in range(14)], "mated": 3,
+             "floating": [], "subs": 1, "why": "14 components Fixed"},
+            {"name": "SUB.SLDASM", "ok": True, "fixed": ["SKEL-1"], "mated": 8, "floating": [], "subs": 0}],
+        mate_errors=lambda doc: [("Distance7", 0, True)],
+        interferences=lambda asm: [(frozenset({"PIN", "HINGE"}), 2.0), (frozenset({"PIN", "HINGE"}), 1.5),
+                                   (frozenset({"LEG", "WHEEL"}), 40.0)])
+    monkeypatch.setitem(sys.modules, "asmtools", fake)
+    monkeypatch.setattr(worker.mod, "T", lambda o, iface: o)
+    worker.w.sw.ActiveDoc = FakeAsm()
+    r = worker.swx.call("asm_check", [])["result"]
+    assert r["held_ok"] is False and r["interference"].startswith("not checked")
+    top = r["assemblies"][0]
+    assert top["fixed"] == 14 and len(top["fixed_names"]) == 10 and top["why"] == "14 components Fixed"
+    assert r["mate_errors"] == [{"mate": "Distance7", "error": 0, "warning": True}]
+    r = worker.swx.call("asm_check", ["--interference", "--full"])["result"]
+    assert r["interference"] == {"pairs": 2, "rows": [{"components": ["LEG", "WHEEL"], "mm3": 40.0},
+                                                      {"components": ["HINGE", "PIN"], "mm3": 3.5}]}
+    assert len(r["assemblies"][0]["fixed_names"]) == 14
+
+
+def test_asm_check_refuses_a_part(worker, monkeypatch):
+    monkeypatch.setattr(worker.mod, "T", lambda o, iface: o)
+    worker.w.sw.ActiveDoc = types.SimpleNamespace(GetType=lambda: 1, GetTitle=lambda: "P.SLDPRT")
+    r = worker.swx.call("asm_check", [])
+    assert r["ok"] is False and "not an assembly" in r["result"]
+
+
+def test_check_held_still_raises_by_default(monkeypatch):
+    """The gate builds rely on (rule 3) is unchanged; raise_on_fail=False only reports."""
+    for name, mod in {"pythoncom": types.SimpleNamespace(),
+                      "win32com": types.SimpleNamespace(), "win32com.client": types.SimpleNamespace(VARIANT=None)}.items():
+        monkeypatch.setitem(sys.modules, name, mod)
+    sc = sys.modules["sw_common"]
+    for attr in ("new_doc", "save_as", "OUT"):
+        monkeypatch.setattr(sc, attr, None, raising=False)
+    monkeypatch.setattr(sc, "swconst", types.SimpleNamespace(constants=types.SimpleNamespace()), raising=False)
+    sys.modules.pop("asmtools", None)
+    asmtools = importlib.import_module("asmtools")
+    monkeypatch.setattr(asmtools, "held_stats", lambda d: {"name": "A", "fixed": ["X-1", "Y-1"], "mated": 0,
+                                                           "floating": ["Z-1"], "subs": []})
+    doc = types.SimpleNamespace(GetPathName=lambda: "A.SLDASM", GetTitle=lambda: "A")
+    with pytest.raises(RuntimeError, match="HOLD FAIL"):
+        asmtools.check_held(doc, log=False)
+    out = asmtools.check_held(doc, log=False, raise_on_fail=False)
+    assert out[0]["ok"] is False and "2 components Fixed" in out[0]["why"] and "1 floating" in out[0]["why"]
+    sys.modules.pop("asmtools", None)

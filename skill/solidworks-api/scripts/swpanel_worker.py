@@ -2,7 +2,8 @@
 connection and the skill's modules loaded, so each command costs milliseconds instead of ~2 s of start-up.
 Started by swpanel_taskpane.py; commands come from swx.py over 127.0.0.1 (token in the panel folder).
 
-Commands: contracts/worker_commands.json (ping, card, info, set, fillet, save, snapshot, run, status, cancel). The
+Commands: contracts/worker_commands.json (ping, card, info, set, fillet, save, snapshot, run, asm_check,
+status, cancel). The
 dispatch below accepts only those; status and cancel are answered at once by a reader thread, also while a command
 runs (swctl.py: stop, timeout, progress); tests/test_contracts.py keeps this file, swx.py, the MCP server and the tab's prompt in step with it.
 """
@@ -433,6 +434,45 @@ class Worker:
                 "rebuild_errors": self.errors(target), "size_before": before, "size_after": self.size(target),
                 "top_errors": self.errors(top) if target is not top else None, "saved": False}
 
+    # ---------- assembly check (read-only) ----------
+    def asm_check(self, args):
+        """How an assembly is held (fixed / mated / floating, every sub-assembly once), its mate errors and, with
+        --interference, every interfering pair. Read-only: the library's live-tested checks (asmtools)."""
+        doc, rest = self.target(args)
+        if doc.GetType() != 2:
+            raise RuntimeError(f"asm_check: {doc.GetTitle()} is not an assembly")
+        import asmtools
+        full = "--full" in rest
+        cut = (lambda xs: list(xs)) if full else (lambda xs: list(xs)[:10])
+        held = asmtools.check_held(doc, log=False, raise_on_fail=False)
+        out = {"doc": doc.GetTitle(), "held_ok": all(h.get("ok", True) for h in held), "assemblies": []}
+        for h in held:
+            if "skipped" in h:
+                out["assemblies"].append(h)
+                continue
+            row = {"name": h["name"], "ok": h["ok"], "mated": h["mated"],
+                   "fixed": len(h["fixed"]), "fixed_names": cut(h["fixed"]),
+                   "floating": len(h["floating"]), "floating_names": cut(h["floating"]),
+                   "sub_assemblies": h["subs"]}
+            if "why" in h:
+                row["why"] = h["why"]
+            out["assemblies"].append(row)
+        if not full and len(out["assemblies"]) > 15:       # the failing ones first
+            out["assemblies_not_shown"] = len(out["assemblies"]) - 15
+            bad = [a for a in out["assemblies"] if not a.get("ok", True)]
+            out["assemblies"] = (bad + [a for a in out["assemblies"] if a.get("ok", True)])[:15]
+        out["mate_errors"] = [{"mate": n, "error": c, "warning": w} for n, c, w in asmtools.mate_errors(doc)]
+        if "--interference" in rest:
+            pairs = {}
+            for names, vol in asmtools.interferences(T(doc, "IAssemblyDoc")):
+                pairs[names] = pairs.get(names, 0.0) + vol      # one pair can touch in several places
+            rows = sorted(({"components": sorted(n), "mm3": round(v, 3)} for n, v in pairs.items()),
+                          key=lambda r: -r["mm3"])
+            out["interference"] = {"pairs": len(rows), "rows": rows if full else rows[:30]}
+        else:
+            out["interference"] = "not checked: add --interference (can take minutes on a big assembly)"
+        return out
+
     # ---------- fillet ----------
     def link_new_global(self, doc, feat, var, value):
         """Drive the feature's first dimension by a new global variable (as the skill does for its own parts)."""
@@ -699,8 +739,8 @@ def execute(w, cmd, args):
         global REV
         REV = w.sw.RevisionNumber()
         return True, {"rev": REV}, ""
-    cancellable = cmd == "run"
-    timeout = Worker.run_timeout(args) if cancellable else None
+    cancellable = bool(contract.COMMANDS[cmd].get("cancellable"))
+    timeout = Worker.run_timeout(args) if cmd == "run" else None
     # CommandInProgress: out-of-process calls 0.15 ms instead of ~15 ms on 2019 (version note 45);
     # always reset, or the user's SolidWorks stays in "command" mode
     logged = cmd in LOGGED

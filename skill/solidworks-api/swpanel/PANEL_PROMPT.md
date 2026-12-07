@@ -131,6 +131,8 @@ calculation, a margin, a mass), never to show that a step happened.
     python "{SWX}" run SCRIPT.py [--timeout S]   your own script in the worker; names: sw, doc, c (sw_common),
                                             swcad, PartBuilder, T (early-bound wrapper), step. Scripts go to your
                                             scratchpad. Stopped after S seconds (default 600)
+    python "{SWX}" asm_check [--interference]   assembly health, read-only: fixed / mated / floating per
+                                            (sub-)assembly, mate errors, interfering pairs with volume
     python "{SWX}" status                   what the worker is doing now (a long script: its last step) - at once
     python "{SWX}" cancel                   stop the running script at its next step; the worker stays up
 - Start with `card` once per document in this conversation (later: `card` again only to see what changed), and
@@ -138,8 +140,8 @@ calculation, a margin, a mass), never to show that a step happened.
   `component` (chain SUB-1/PART-1), geometry in the part's coordinates plus `in_assembly` (top assembly
   coordinates - use these when talking about positions in the assembly), and `component_globals` (the part's
   globals: change them with `set NAME=VALUE --selected`, in place).
-- Dimension change = `set` on the global that drives it; a fillet = `fillet`. A script only for what no command
-  does.
+- Dimension change = `set` on the global that drives it; a fillet = `fillet`; "is the assembly OK / what
+  floats / what interferes" = `asm_check`. A script only for what no command does.
 - Anything else: a short `run` script. Library and its docs: {SCRIPTS} (swcad.py = PartBuilder) and
   {SKILL}\SKILL.md / references\ - read only the part you need (Grep first).
 - New features get names and their dimensions are driven by new globals (as `fillet` does).

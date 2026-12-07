@@ -136,7 +136,31 @@
           "number": true
         }
       ],
-      "result": "what the script printed"
+      "result": "what the script printed",
+      "cancellable": true
+    },
+    "asm_check": {
+      "summary": "Health check of an assembly, read-only: how every (sub-)assembly is held - fixed / mated / floating components (only the skeleton may be fixed, none may float) - mate errors, and with --interference every interfering pair with its volume. Judge the overlaps against the designed ones yourself.",
+      "changes_model": false,
+      "cancellable": true,
+      "args": [
+        {
+          "name": "--interference",
+          "kind": "flag",
+          "help": "also run interference detection (minutes on a big assembly)"
+        },
+        {
+          "name": "--full",
+          "kind": "flag",
+          "help": "every name and pair, not the first 10 / 30"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "an assembly by full path instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, held_ok, assemblies[{name, ok, fixed, mated, floating, why}], mate_errors[], interference}"
     },
     "snapshot": {
       "summary": "Save a picture (PNG) of a document, for the tab's chat and the agents strip. The document is shown for a moment and the user's active document comes back.",

@@ -152,6 +152,17 @@ def main():
     r = swx.call("run", [many_ok, "--background"])
     check("a normal build still works after all that", r.get("ok") and "all 60 holes" in (r.get("printed") or ""),
           result=r.get("result"))
+    # 7. asm_check (read-only) on the user's assembly, when one is active
+    if active_before.lower().endswith(".sldasm"):
+        t0 = time.time()
+        r = swx.call("asm_check", [])
+        res = r.get("result") or {}
+        check("asm_check reads the active assembly", r.get("ok") and isinstance(res, dict) and "held_ok" in res,
+              result=str(res)[:600], seconds=round(time.time() - t0, 2))
+        print(f"      held_ok={res.get('held_ok')}  assemblies={len(res.get('assemblies', []))}  "
+              f"mate errors={len(res.get('mate_errors', []))}  {round(time.time() - t0, 1)} s")
+    else:
+        print("SKIP  asm_check (open an assembly and run again to include it)")
     active_after = (swx.call("run", [who]).get("printed") or "").strip()
     check("the user's active document is unchanged", active_before == active_after,
           before=active_before, after=active_after)
