@@ -21,12 +21,5 @@
   "supportUrl": "https://github.com/YanirBarHazan/Claude-solidworks-pro/issues",
   "documentationUrl": "https://github.com/YanirBarHazan/Claude-solidworks-pro/blob/main/plugins/solsmith/README.md",
   "privacyPolicyUrl": "https://github.com/YanirBarHazan/Claude-solidworks-pro/blob/main/plugins/solsmith/PRIVACY.md",
-  "icon": "./.claude-plugin/icon.png",
-  "network": {
-    "hosts": [
-      "swpro.yanirbh3.workers.dev",
-      "api.github.com",
-      "raw.githubusercontent.com"
-    ]
-  }
+  "icon": "./.claude-plugin/icon.png"
 }

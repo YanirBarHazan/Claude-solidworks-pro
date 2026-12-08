@@ -1,5 +1,59 @@
 # Roadmap
 
+## Structured tools (plan 2026-12-06): one command per common operation instead of a script
+Why: everything outside `set` / `fillet` is a script Claude writes, runs, fixes and runs again - most of the time a
+small change takes goes there. Each tool below is one contract command (worker, `swx`, MCP, tab prompt - kept in
+step by `tests/test_contracts.py`), atomic where SolidWorks allows it, and answers with fixed fields: what changed,
+before / after numbers, `rebuild_errors`, `saved`. Done first (2026-12-06): stop / timeout / progress (`swctl.py`),
+the script check before a run and explained failures (`scriptcheck.py`), the user's commands before agents'.
+2026-12-07: `asm_check` (rows 1, 4, 5: read-only, over the live-tested asmtools checks) - live check pending
+(`scripts/live_worker_test.py` with an assembly open).
+Each tool ships only after a live run on 2019 and 2025 with its numbers checked. **A** = first batch.
+
+| # | Tool | What it does | Answers with |
+|---|---|---|---|
+| **Assemblies** ||||
+| 1 A | `components` | components of the active assembly: file, configuration, count, fixed / floating / mated, suppressed | rows + totals (= BOM counts) |
+| 2 A | `insert_component` | a part / sub-assembly, optional configuration, mated to named references (`PL_*`, `AX_*`) or placed at a point | component name, mates added, held state |
+| 3 A | `mate` | coincident / concentric / distance / angle / parallel between named or selected entities; a value becomes a global | mate name, solved position, mate errors |
+| 4 A | `mate_check` | mate errors, over-defined, fixed / floating components (`check_held`) | problems list, audit line |
+| 5 A | `interference` | interference with a list of designed overlaps | unexpected pairs + volume, missing expected ones |
+| 6 A | `clearance` | minimum distance between two components (or all against one) | mm, the closest pair |
+| 7 A | `replace_component` | swap a component's file (all instances or one), keep mates | mates kept / broken |
+| 8 A | `component_state` | suppress / resolve / hide / show / fix / float components, by name or name pattern | components changed |
+| 9 | `component_config` | the configuration a component uses | before / after size, rebuild errors |
+| 10 | `pattern_components` | linear / circular component pattern, count and spacing as globals; change an existing one | instances, globals |
+| 11 | `mirror_components` | mirror components about a named plane | instances |
+| 12 | `mass` | mass, centre of gravity, inertia of a part or assembly | kg, mm |
+| 13 | `sweep` | drive a mate / global through a range; interference and a value at each step | per-step table, worst step |
+| 14 | `measure` | distance / angle between two entities (selection or names), in assembly coordinates | mm / deg |
+| **Drawings** ||||
+| 15 A | `make_drawing` | `drawings.make_drawing`: sheet, scale, views, model dimensions, BOM + balloons, title block, PDF / DXF | views, dims, dangling, off-sheet, BOM check, files |
+| 16 A | `drawing_check` | an existing drawing: dangling / off-sheet dimensions, missing dimensions against the model, BOM counts against the assembly | problems list |
+| 17 A | `export_drawing` | PDF / DXF / DWG, all sheets or some | files, pages |
+| 18 A | `title_block` | the properties the title block shows (part number, revision, material, drawn by, date) | before / after values |
+| 19 | `add_view` | projected / section / detail / isometric view on a sheet | view name, scale |
+| 20 | `dimension_view` | model dimensions into a view, then tidy (`_dedupe`, `_tidy_radial`) | dims added, dangling |
+| 21 | `bom` | insert or update the BOM and balloons | rows, counts check |
+| 22 | `revision` | add a revision row (date, description, by) | new revision |
+| 23 | `sheet` | sheet size, scale, sheet format | before / after |
+| **Parts and any document** ||||
+| 24 A | `verify` | rebuild errors, bodies, bounding box, volume, mass, open sketches, against expected values | pass / fail per check |
+| 25 A | `export` | STEP / Parasolid / IGES / STL / PDF / DXF of any document | files, sizes |
+| 26 A | `feature_state` | suppress / unsuppress / rename features; delete only after approval | features changed, rebuild errors |
+| 27 A | `property` | custom and configuration-specific properties | before / after |
+| 28 A | `material` | SolidWorks material of a part | material, mass before / after |
+| 29 | `chamfer` | like `fillet`: selected or axis-parallel edges, distance as a global | feature, global, size |
+| 30 | `hole` | Hole Wizard hole at points on a face (size, kind, depth as globals) | feature, positions |
+| 31 | `configuration` | add / rename / activate configurations, a global's value per configuration | configurations, values |
+| 32 | `rebuild` | force rebuild (Ctrl+Q) of a document or all open ones | time, errors per document |
+| 33 | `open` / `close` | open hidden or visible, close without saving what the tool opened | documents |
+| 34 | `save_as` | save a copy / under a new name in the project folder (references updated) | path, references |
+| 35 | `undo` | undo the last N SolidWorks operations (after a stopped script, by the user's choice) | features removed |
+
+Pro features (sheet metal, exploded views, DFM, stress, manufacturing package, drawing sets for a whole assembly)
+stay Pro tools and appear only with an active licence.
+
 ## Version 2 plan (2026-11-10): from "a correct model" to "a model a human can open, understand and change"
 Findings behind it (measured on the 770-component field model, SolidWorks 2019; baseline from `scripts/audit.py`):
 - Top assembly: 213 placed components, **all fixed, 0 mates** (audit score 50/100); 11 sub-assemblies fully mated
