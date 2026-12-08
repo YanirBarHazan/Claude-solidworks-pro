@@ -104,13 +104,50 @@ def stop_old():
 
 
 def copy_app():
+    """Put this skill at APP without ever leaving APP half-deleted.
+
+    Windows refuses to delete or rename a folder while anything holds it (a terminal or Explorer window open in
+    it, a file open in an editor, antivirus / OneDrive scanning it). So: copy to app.new, move the old app aside
+    (app.old-<time>), move app.new in. If the old one cannot be moved, overwrite its files in place instead and
+    name the ones still locked. -> list of files that could not be updated ([] = all good)."""
     if os.path.normcase(os.path.abspath(SKILL)) == os.path.normcase(os.path.abspath(APP)):
-        return
+        return []
     tmp = APP + ".new"
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.copytree(SKILL, tmp, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    shutil.rmtree(APP, ignore_errors=True)
+    for old in glob.glob(APP + ".old-*"):              # leftovers of earlier updates, once nothing holds them
+        shutil.rmtree(old, ignore_errors=True)
+    if not os.path.exists(APP):
+        os.replace(tmp, APP)
+        return []
+    aside = APP + ".old-" + time.strftime("%Y%m%d%H%M%S")
+    for attempt in range(3):
+        try:
+            os.replace(APP, aside)
+            break
+        except OSError:
+            time.sleep(1 + attempt)
+    else:
+        return _overwrite(tmp, APP)
     os.replace(tmp, APP)
+    shutil.rmtree(aside, ignore_errors=True)            # best effort; the next update retries
+    return []
+
+
+def _overwrite(src, dst):
+    """Copy src over dst file by file (dst stays in place). -> files that stayed locked."""
+    locked = []
+    for root, _dirs, files in os.walk(src):
+        rel = os.path.relpath(root, src)
+        os.makedirs(os.path.join(dst, rel), exist_ok=True)
+        for f in files:
+            target = os.path.join(dst, rel, f)
+            try:
+                shutil.copy2(os.path.join(root, f), target)
+            except OSError:
+                locked.append(os.path.normpath(os.path.join(rel, f)))
+    shutil.rmtree(src, ignore_errors=True)
+    return locked
 
 
 def shortcut():
@@ -192,7 +229,12 @@ def main():
     say(True, "pywin32")
     n = stop_old()
     say(True, f"old tab stopped ({n} process(es))" if n else "no old tab running")
-    copy_app()
+    locked = copy_app()
+    if locked:
+        say(False, f"{len(locked)} tab file(s) are held open by another program and were not updated: "
+                   f"{', '.join(locked[:5])}. Close terminals / Explorer windows / editors open in {APP}, "
+                   "then run install_panel.py again")
+        return 1
     say(True, f"tab files -> {APP}  (version {version(SKILL)})")
     try:
         shortcut()

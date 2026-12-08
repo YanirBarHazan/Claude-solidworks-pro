@@ -1,6 +1,6 @@
 ---
 name: solidworks-api
-description: Drive SolidWorks directly from Python (pywin32 COM) as a senior CAD engineer would - real parametric parts and assemblies whose design intent lives in SolidWorks (dimensions linked to global variables, named reference geometry, mates, patterns, configurations by suppression), verified with numbers, updated in place instead of rebuilt, and safe to edit by hand afterwards. Use this whenever the user wants SolidWorks files (.sldprt/.sldasm/.slddrw) made, changed, checked or audited, wants Claude to "work in SolidWorks", design a part, bracket, enclosure, mechanism, frame or large repetitive structure, change values across a model, check fits/interference, make drawings, run a Motion study, or prepare parts for 3D printing - even if they don't mention the API, pywin32 or COM. Also use when a previous attempt to connect Claude to SolidWorks via plugins/macros failed, or to judge how editable an existing model is. Every session starts with Step 0: make sure the Claude tab is installed in SolidWorks; a new design (not a small change) starts with the start questions.
+description: "Drive SolidWorks directly from Python (pywin32 COM) as a senior CAD engineer would - real parametric parts and assemblies whose design intent lives in SolidWorks (dimensions linked to global variables, named reference geometry, mates, patterns, configurations by suppression), verified with numbers, updated in place instead of rebuilt, and safe to edit by hand afterwards. Use this whenever the user wants SolidWorks files (.sldprt/.sldasm/.slddrw) made, changed, checked or audited, wants Claude to 'work in SolidWorks', design a part, bracket, enclosure, mechanism, frame or large repetitive structure, change values across a model, check fits/interference, make drawings, run a Motion study, or prepare parts for 3D printing - even if they don't mention the API, pywin32 or COM. Also use when a previous attempt to connect Claude to SolidWorks via plugins/macros failed, or to judge how editable an existing model is. Every session starts with Step 0: make sure the Claude tab is installed in SolidWorks; a new design (not a small change) starts with the start questions."
 ---
 
 # SolidWorks through the API
@@ -83,7 +83,9 @@ in SolidWorks. Never pretend to try and fail, never argue; repeat the same short
 5. **Spend few credits.** One summary line per item, details in `logs/` (read only `tail` / `grep`); long runs in
    the background, saving after each unit; measure a slow step before guessing at it; anything the user will repeat
    becomes a tool that runs without Claude; log every SolidWorks error in the project's notes in the same turn;
-   keep sessions short with a hand-over file (`references/dialogue.md` 7).
+   keep sessions short with a hand-over file (`references/dialogue.md` 7). A small change is one `swx` command
+   (`set`, `fillet`), not a script; never re-read what this conversation already read; two failures at the same
+   step -> stop, say what you tried and ask, never a third blind attempt.
 
 **Day log (automatic).** Every script that calls `connect()` and every changing `swx` command writes one line to
 `~/.solidworks-api/daylog/<date>.jsonl`: script, time, ok / error, files opened, and for each open assembly how
@@ -148,7 +150,11 @@ the warnings before answering a complaint; a warning that repeats is a fix to th
 - `swpanel_worker.py` + `swx.py` - warm worker and its client: `card` (compact model summary + what changed since the last look - read it
   instead of re-reading the feature tree), `info` (document, selection with geometry in part
   and assembly coordinates, features, equations, size), `set NAME=VALUE [--selected]` (in place), `fillet`, `save`,
-  `run script.py` - ~0.2 s each instead of a 2 s start-up per script (`references/panel.md`).
+  `run script.py [--timeout S]`, `asm_check [--interference]` (assembly health, read-only) - ~0.2 s each
+  instead of a 2 s start-up per script (`references/panel.md`).
+  `status` / `cancel` answer at once while a script runs: `cancel` (also the tab's Stop, a timeout - 600 s by
+  default - or a killed `swx` call) stops the script at its next step and keeps the worker (`swctl.py`); call
+  `step("text", i, n)` between the steps of a long script for progress (PartBuilder and asmtools already do).
 - `swpanel_taskpane.py` - the Claude chat tab inside the SolidWorks Task Pane (`references/panel.md`).
   `install_panel.py` - installs / updates / checks the tab (Step 0 A): stable copy in `~/.solidworks-api/app`,
   starts at Windows sign-in, replaces an old tab still running.

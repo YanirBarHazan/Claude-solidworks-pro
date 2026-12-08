@@ -30,11 +30,17 @@ def test_worker_has_a_method_for_every_command_and_dispatches_only_through_the_c
     tree = ast.parse(src("scripts/swpanel_worker.py"))
     worker = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Worker")
     methods = {f.name for f in worker.body if isinstance(f, ast.FunctionDef)}
-    for name in contract.COMMANDS:
+    for name, spec in contract.COMMANDS.items():
+        if spec.get("control"):          # answered by the reader thread, also while a command runs
+            continue
         assert name == "ping" or name in methods, f"contract command {name} has no Worker.{name}"
     s = src("scripts/swpanel_worker.py")
     assert "contract.check(cmd, args)" in s
     assert s.index("contract.check(cmd, args)") < s.index("getattr(w, cmd)(args)")
+    ctl = s[s.index("def control(cmd):"):s.index("def reader(")]
+    for name, spec in contract.COMMANDS.items():
+        if spec.get("control"):
+            assert f'"{name}"' in ctl or name == "cancel", f"control command {name} not handled in control()"
 
 
 def test_swx_documents_every_command():
@@ -52,7 +58,8 @@ def test_panel_prompt_lists_every_user_command():
 
 @pytest.mark.parametrize("cmd,args", [
     ("set", ["A=1", "B=2.5", "--selected"]), ("fillet", ["2", "--edges", "x", "--name", "F1", "--var", "F1_R"]),
-    ("card", []), ("card", ["--full"]), ("info", ["--full"]), ("save", []), ("run", ["x.py"]), ("ping", [])])
+    ("card", []), ("card", ["--full"]), ("info", ["--full"]), ("save", []), ("run", ["x.py"]), ("ping", []),
+    ("run", ["x.py", "--timeout", "120"]), ("run", ["--background", "x.py"]), ("status", []), ("cancel", [])])
 def test_contract_accepts(cmd, args):
     contract.check(cmd, args)
 
@@ -60,7 +67,7 @@ def test_contract_accepts(cmd, args):
 @pytest.mark.parametrize("cmd,args", [
     ("active", []), ("__init__", []), ("set", []), ("set", ["A"]), ("fillet", ["x"]), ("fillet", []),
     ("fillet", ["2", "--edges", "q"]), ("fillet", ["2", "--name"]), ("save", ["x"]), ("card", ["--bogus"]),
-    ("run", [])])
+    ("run", []), ("run", ["x.py", "--timeout", "soon"]), ("run", ["x.py", "--timeout"]), ("cancel", ["now"])])
 def test_contract_rejects(cmd, args):
     with pytest.raises(contract.ContractError):
         contract.check(cmd, args)

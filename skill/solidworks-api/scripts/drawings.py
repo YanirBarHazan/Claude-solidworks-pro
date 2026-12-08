@@ -17,6 +17,11 @@ import collections
 import glob
 import os
 
+try:                    # progress + stop points in the warm worker (swctl.py); absent in an old project copy
+    from swctl import step as _step
+except ImportError:
+    def _step(*a, **k):
+        pass
 from sw_common import T, swconst, save_as
 
 C = swconst.constants
@@ -54,7 +59,7 @@ def standard_template(sw):
 
 
 def sheet_format_file(sw, paper, style="iso"):
-    """<install>\lang\english\sheetformat\a3 - iso.slddrt (style: iso, din, jis, bsi, gb ...)."""
+    r"""<install>\lang\english\sheetformat\a3 - iso.slddrt (style: iso, din, jis, bsi, gb ...)."""
     name = f"{paper.lower()} - {style}.slddrt"
     for folder in (sw.GetUserPreferenceStringValue(_const("swFileLocationsSheetFormat", 0)) or "").split(";"):
         hit = os.path.join(folder.strip(), name)
@@ -310,6 +315,7 @@ def make_drawing(sw, model_path, out_base, paper="A3", first_angle=True, scale=N
     dx, dy, dz = size
     gap = 0.04                                               # room for dimensions between the views (m)
     fx, fy = 0.07 * w + dx * k / 2 + 0.03, h - 0.05 * h - dy * k / 2 - 0.025 - band
+    _step("drawing views")
     front = drw.CreateDrawViewFromModelView3(model_path, "*Front", fx, fy, 0)
     if front is None:
         raise RuntimeError("front view not created")
@@ -412,6 +418,7 @@ def make_drawing(sw, model_path, out_base, paper="A3", first_angle=True, scale=N
                                          False, 0)
             except Exception:
                 rep["problems"].append(f"centre marks failed in {v.GetName2()}")
+    _step("bill of materials")
     # ---- bill of materials + balloons (assemblies)
     rep["bom"], rep["bom_ok"], rep["balloons"] = None, None, 0
     if want_bom:
