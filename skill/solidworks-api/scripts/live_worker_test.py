@@ -236,6 +236,10 @@ if __name__ == "__main__":
     t0 = time.time()
     try:
         main()
+    except Exception as e:      # the finally below ends with sys.exit, which would swallow this silently
+        import traceback
+        traceback.print_exc()
+        check("test ran to the end", False, error=repr(e)[:300])
     finally:
         cleanup()
         real = [r for r in results if not r.get("info")]
