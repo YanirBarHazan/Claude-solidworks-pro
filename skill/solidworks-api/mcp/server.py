@@ -25,6 +25,7 @@ import contract  # noqa: E402
 import swx  # noqa: E402
 from mcp.server.mcpserver import Context, MCPServer  # noqa: E402
 from mcp.server.mcpserver import Image  # noqa: E402
+from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 from mcp.types import TextContent, ToolAnnotations  # noqa: E402
 
 # the tool that serves each contract command (one each - checked by tests/test_contracts.py)
@@ -57,14 +58,23 @@ PROGRESS_EVERY = 2.0      # seconds between status polls while a script runs
 
 
 def _call(cmd, args):
-    """Run one contract command in the worker (started on demand); the result as text for the model."""
-    return _call_raw(cmd, args)[0]
+    """Run one contract command in the worker (started on demand); the result as text for the model. A failed
+    command raises ToolError: the client then sees is_error, not a success that happens to say FAILED."""
+    text, _res, ok = _call_full(cmd, args)
+    if not ok:
+        raise ToolError(text)
+    return text
 
 
 def _call_raw(cmd, args):
     """-> (text for the model, the command's raw result)."""
+    return _call_full(cmd, args)[:2]
+
+
+def _call_full(cmd, args):
+    """-> (text for the model, the command's raw result, ok)."""
     if cmd not in ("ping", "status", "cancel") and not swx.ensure_worker():
-        return "SolidWorks worker did not start: " + swx.why_no_worker(), None
+        return "SolidWorks worker did not start: " + swx.why_no_worker(), None, False
     r = swx.call(cmd, args)
     out = []
     if r.get("printed"):
@@ -73,7 +83,7 @@ def _call_raw(cmd, args):
     if res is not None:
         out.append(res if isinstance(res, str) else json.dumps(res, ensure_ascii=False, indent=1))
     out.append(f"[{'ok' if r.get('ok') else 'FAILED'} {r.get('s', 0)} s]")
-    return "\n".join(out), res
+    return "\n".join(out), res, bool(r.get("ok"))
 
 
 @server.tool(name="solidworks_status", annotations=READ,

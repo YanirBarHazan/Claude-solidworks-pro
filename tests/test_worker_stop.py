@@ -347,7 +347,7 @@ def test_asm_check_refuses_a_part(worker, monkeypatch):
     monkeypatch.setattr(worker.mod, "T", lambda o, iface: o)
     worker.w.sw.ActiveDoc = types.SimpleNamespace(GetType=lambda: 1, GetTitle=lambda: "P.SLDPRT")
     r = worker.swx.call("asm_check", [])
-    assert r["ok"] is False and "not an assembly" in r["result"]
+    assert r["ok"] is False and "not an assembly" in r["result"]["error"]
 
 
 def test_check_held_still_raises_by_default(monkeypatch):
