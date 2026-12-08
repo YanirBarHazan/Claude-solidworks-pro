@@ -1,0 +1,17 @@
+{
+  "name": "cadsmith",
+  "owner": {
+    "name": "Yanir Bar Hazan",
+    "url": "https://www.linkedin.com/in/yanir-hazan"
+  },
+  "metadata": {
+    "description": "CADSmith: mechanical design in SolidWorks with Claude."
+  },
+  "plugins": [
+    {
+      "name": "cadsmith",
+      "source": "./plugins/cadsmith",
+      "description": "Mechanical design in SolidWorks from plain words: parametric parts, assemblies and drawings, verified with numbers."
+    }
+  ]
+}
