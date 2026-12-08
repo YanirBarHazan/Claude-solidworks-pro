@@ -10,12 +10,12 @@ model and **verifies every step itself**. What makes it work is the method, not 
 absorbs the API's quirks, design intent decided before geometry, and never trusting what has not been measured.
 
 ## Step 0 - before SolidWorks work, every session
-**A. The Claude tab** (skip when you ARE the tab: PANEL_PROMPT.md is your system prompt). Run `python scripts/install_panel.py --check` (seconds). In the CADSmith plugin the tab is optional and
+**A. The Claude tab** (skip when you ARE the tab: PANEL_PROMPT.md is your system prompt). Run `python scripts/install_panel.py --check` (seconds). In the SolSmith plugin the tab is optional and
 nothing is installed without the user's explicit yes: if it prints `FAIL`, do NOT run the installer - tell the
-user in one line that `/cadsmith:setup` checks this PC and can add the tab, then go on with the work. If pywin32
-or Python is missing, say exactly what is missing and point to `/cadsmith:setup`; install only after a yes.
+user in one line that `/solsmith:setup` checks this PC and can add the tab, then go on with the work. If pywin32
+or Python is missing, say exactly what is missing and point to `/solsmith:setup`; install only after a yes.
 **Where you run.** When your shell is not the Windows PC with SolidWorks (Cowork's sandbox, a Linux or macOS
-shell, `python` cannot import `win32com`), do not run `scripts/` yourself: use the `cadsmith` MCP tools, which
+shell, `python` cannot import `win32com`), do not run `scripts/` yourself: use the `solsmith` MCP tools, which
 run on the user's PC - `solidworks_status`, `model_card`, `set_globals`, `run_script` (your Python, run by the
 worker next to `swcad.py`), `model_snapshot`, `engineering_guide`. The method below is the same.
 **B. The start questions** (`references/dialogue.md` section 0) - sort the request first:

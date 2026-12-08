@@ -1,5 +1,5 @@
-"""The CADSmith plugin folder (plugins/cadsmith): in step with the skill, and inside the directory's limits
-(https://claude.com/docs/plugins/pre-submission-checklist). `claude plugin validate ./plugins/cadsmith` and the
+"""The SolSmith plugin folder (plugins/solsmith): in step with the skill, and inside the directory's limits
+(https://claude.com/docs/plugins/pre-submission-checklist). `claude plugin validate ./plugins/solsmith` and the
 developer portal's Validate run the full checks; these catch drift on every push."""
 import importlib.util
 import json
@@ -7,7 +7,7 @@ import os
 import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLUGIN = os.path.join(ROOT, "plugins", "cadsmith")
+PLUGIN = os.path.join(ROOT, "plugins", "solsmith")
 IMAGE = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
 
 spec = importlib.util.spec_from_file_location("build_plugin", os.path.join(ROOT, "tools", "build_plugin.py"))
@@ -24,7 +24,7 @@ def _files():
 
 
 def test_plugin_folder_matches_the_skill():
-    assert build_plugin.check(), "run: python tools/build_plugin.py  and commit plugins/cadsmith"
+    assert build_plugin.check(), "run: python tools/build_plugin.py  and commit plugins/solsmith"
 
 
 def test_plugin_skill_has_the_plugin_rules():
@@ -82,5 +82,5 @@ def test_marketplace_lists_the_plugin():
     with open(os.path.join(ROOT, ".claude-plugin", "marketplace.json"), encoding="utf-8") as f:
         mk = json.load(f)
     (entry,) = mk["plugins"]
-    assert entry["name"] == "cadsmith"
+    assert entry["name"] == "solsmith"
     assert os.path.isfile(os.path.join(ROOT, entry["source"], ".claude-plugin", "plugin.json"))

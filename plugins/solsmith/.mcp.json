@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "cadsmith": {
+    "solsmith": {
       "command": "py",
       "args": ["-3", "${CLAUDE_PLUGIN_ROOT}/skills/solidworks-api/mcp/server.py"]
     }

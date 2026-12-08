@@ -1,8 +1,8 @@
-# CADSmith privacy policy
+# SolSmith privacy policy
 
 Last updated: 8 December 2026. Contact: https://github.com/YanirBarHazan/Claude-solidworks-pro/issues
 
-**Short version: the free CADSmith plugin collects nothing and sends nothing.** Everything it does runs on your
+**Short version: the free SolSmith plugin collects nothing and sends nothing.** Everything it does runs on your
 own PC, between the Claude app and SolidWorks.
 
 ## What stays on your PC
@@ -30,4 +30,4 @@ plugin itself keeps no copy of your conversations and builds no profile of you.
 - Remove the tab: `install_panel.py --remove`. Remove a Pro licence from a PC: `pro_license.py deactivate`.
 - Ask for deletion of your licence data through the contact link above.
 
-CADSmith is not intended for children under 18.
+SolSmith is not intended for children under 18.
