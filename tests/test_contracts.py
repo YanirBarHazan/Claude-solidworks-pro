@@ -69,7 +69,11 @@ def test_panel_prompt_lists_every_user_command():
     ("insert_component", ["p.sldprt", "--at", "0,10,0", "--fix"]),
     ("mate", ["--type", "distance", "--a", "PL_A@P-1", "--b", "Front Plane", "--value", "5", "--var", "GAP"]),
     ("replace_component", ["new.sldprt", "--name", "P-1", "--all"]),
-    ("make_drawing", ["m.sldasm", "--paper", "A2", "--formats", "pdf,dxf", "--no-bom"])])
+    ("make_drawing", ["m.sldasm", "--paper", "A2", "--formats", "pdf,dxf", "--no-bom"]),
+    ("open", ["a.sldprt", "--hidden"]), ("close", ["--discard"]), ("save_as", ["b.sldprt", "--copy"]),
+    ("configuration", ["--add", "LONG"]), ("component_config", ["--name", "P-1", "--config", "LONG", "--all"]),
+    ("sheet", ["--scale", "1:5"]), ("bom", ["--balloons"]), ("chamfer", ["1", "--edges", "z", "--angle", "30"]),
+    ("undo", []), ("undo", ["3"])])
 def test_contract_accepts(cmd, args):
     contract.check(cmd, args)
 
@@ -82,7 +86,9 @@ def test_contract_accepts(cmd, args):
     ("component_state", ["--name", "A"]), ("feature_state", ["--set", "delete", "--name", "F"]), ("export", []),
     ("material", []), ("mate", ["--type", "glue", "--a", "A", "--b", "B"]), ("mate", ["--a", "A", "--b", "B"]),
     ("verify", ["mass"]), ("verify", ["--tol", "x"]), ("insert_component", []), ("make_drawing", []),
-    ("replace_component", ["new.sldprt"]), ("components", ["x"])])
+    ("replace_component", ["new.sldprt"]), ("components", ["x"]), ("open", []), ("close", ["x"]),
+    ("save_as", []), ("component_config", ["--name", "P-1"]), ("chamfer", []), ("chamfer", ["1", "--edges", "w"]),
+    ("undo", ["many"])])
 def test_contract_rejects(cmd, args):
     with pytest.raises(contract.ContractError):
         contract.check(cmd, args)

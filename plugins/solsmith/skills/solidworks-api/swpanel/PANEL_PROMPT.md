@@ -149,6 +149,15 @@ calculation, a margin, a mass), never to show that a step happened.
                                             --b "Front Plane" [--value V] [--var G]
     python "{SWX}" replace_component NEW_FILE --name PART-1 [--all]
     python "{SWX}" make_drawing MODEL [--paper A3] [--formats pdf,dxf] [--no-dims] [--no-bom] [--section]
+    python "{SWX}" open FILE [--hidden]   open a document (active, or hidden)
+    python "{SWX}" close [--discard]   close; refused with unsaved changes unless --discard
+    python "{SWX}" save_as NEW_PATH [--copy] [--overwrite]   save under a new name, or a copy
+    python "{SWX}" configuration [--activate C] [--add C]   list / show / add configurations
+    python "{SWX}" component_config --name PART-1 --config C [--all]   the configuration a component uses
+    python "{SWX}" sheet [--scale 1:5]   drawing sheets: size, scale, projection, views
+    python "{SWX}" bom [--view V] [--balloons]   insert / check the BOM of an assembly drawing
+    python "{SWX}" chamfer D [--edges selected|x|y|z] [--angle 45] [--name N] [--var V]   chamfer, distance driven by a new global
+    python "{SWX}" undo [N]   undo the last N operations (only when the user chose it)
     python "{SWX}" status                   what the worker is doing now (a long script: its last step) - at once
     python "{SWX}" cancel                   stop the running script at its next step; the worker stays up
 - Start with `card` once per document in this conversation (later: `card` again only to see what changed), and
@@ -160,7 +169,9 @@ calculation, a margin, a mass), never to show that a step happened.
   floats / what interferes" = `asm_check`; BOM counts = `components`; weight = `mass`; a gap =
   `measure`; "check it" = `verify` / `drawing_check`; STEP / PDF = `export`; suppress / hide / fix parts =
   `component_state`; features = `feature_state`; title block = `property`; material = `material`; add a
-  part = `insert_component` + `mate`; swap a part = `replace_component`; a drawing = `make_drawing`.
+  part = `insert_component` + `mate`; swap a part = `replace_component`; a drawing = `make_drawing`; BOM = `bom`; sheet scale = `sheet`;
+  configurations = `configuration` / `component_config`; a chamfer = `chamfer`; open / close / save as = `open` /
+  `close` / `save_as` (close --discard and undo only when the user chose it).
   A script only for what no command does.
 - Anything else: a short `run` script. Library and its docs: {SCRIPTS} (swcad.py = PartBuilder) and
   {SKILL}\SKILL.md / references\ - read only the part you need (Grep first).

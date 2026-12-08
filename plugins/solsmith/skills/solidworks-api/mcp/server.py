@@ -36,7 +36,10 @@ TOOL_FOR = {"ping": "solidworks_status", "card": "model_card", "info": "model_in
             "measure": "measure", "verify": "verify_model", "drawing_check": "drawing_check", "export": "export_file",
             "rebuild": "rebuild", "component_state": "component_state", "feature_state": "feature_state",
             "property": "custom_properties", "material": "set_material", "insert_component": "insert_component",
-            "mate": "add_mate", "replace_component": "replace_component", "make_drawing": "make_drawing"}
+            "mate": "add_mate", "replace_component": "replace_component", "make_drawing": "make_drawing",
+            "open": "open_document", "close": "close_document", "save_as": "save_document_as",
+            "configuration": "configurations", "component_config": "component_configuration", "sheet": "drawing_sheets",
+            "bom": "drawing_bom", "chamfer": "add_chamfer", "undo": "undo"}
 
 INSTRUCTIONS = """You drive the user's running SolidWorks as a senior mechanical engineer would.
 Before any design work call engineering_guide("index") once and follow it. The rules that matter most:
@@ -286,6 +289,55 @@ def make_drawing(model: str, out: str | None = None, paper: Literal["A4", "A3", 
                  + (["--formats", ",".join(formats)] if formats else []) + ([] if dims else ["--no-dims"])
                  + ([] if bom else ["--no-bom"]) + (["--section"] if section else []) + (["--close"] if close else [])
                  + (["--overwrite"] if overwrite else []))
+
+
+@server.tool(name="open_document", annotations=CHANGE, description=_desc("open"))
+def open_document(file: str, hidden: bool = False) -> str:
+    return _call("open", [file] + (["--hidden"] if hidden else []))
+
+
+@server.tool(name="close_document", annotations=CHANGE, description=_desc("close"))
+def close_document(discard_changes: bool = False, doc: str | None = None) -> str:
+    return _call("close", (["--discard"] if discard_changes else []) + _d(doc))
+
+
+@server.tool(name="save_document_as", annotations=CHANGE, description=_desc("save_as"))
+def save_document_as(file: str, copy: bool = False, overwrite: bool = False, doc: str | None = None) -> str:
+    return _call("save_as", [file] + (["--copy"] if copy else []) + (["--overwrite"] if overwrite else []) + _d(doc))
+
+
+@server.tool(name="configurations", annotations=CHANGE, description=_desc("configuration"))
+def configurations(activate: str | None = None, add: str | None = None, doc: str | None = None) -> str:
+    return _call("configuration", (["--activate", activate] if activate else []) + (["--add", add] if add else [])
+                 + _d(doc))
+
+
+@server.tool(name="component_configuration", annotations=CHANGE, description=_desc("component_config"))
+def component_configuration(name: str, config: str, all_matching: bool = False, doc: str | None = None) -> str:
+    return _call("component_config", ["--name", name, "--config", config] + (["--all"] if all_matching else [])
+                 + _d(doc))
+
+
+@server.tool(name="drawing_sheets", annotations=CHANGE, description=_desc("sheet"))
+def drawing_sheets(scale: str | None = None, doc: str | None = None) -> str:
+    return _call("sheet", (["--scale", scale] if scale else []) + _d(doc))
+
+
+@server.tool(name="drawing_bom", annotations=CHANGE, description=_desc("bom"))
+def drawing_bom(view: str | None = None, balloons: bool = False, doc: str | None = None) -> str:
+    return _call("bom", (["--view", view] if view else []) + (["--balloons"] if balloons else []) + _d(doc))
+
+
+@server.tool(name="add_chamfer", annotations=CHANGE, description=_desc("chamfer"))
+def add_chamfer(distance_mm: float, edges: Literal["selected", "x", "y", "z"] = "selected", angle_deg: float = 45,
+                name: str | None = None, var: str | None = None, doc: str | None = None) -> str:
+    return _call("chamfer", [str(distance_mm), "--edges", edges, "--angle", str(angle_deg)]
+                 + (["--name", name] if name else []) + (["--var", var] if var else []) + _d(doc))
+
+
+@server.tool(name="undo", annotations=CHANGE, description=_desc("undo"))
+def undo(steps: int = 1, doc: str | None = None) -> str:
+    return _call("undo", [str(steps)] + _d(doc))
 
 
 @server.tool(name="worker_status", annotations=READ, description=contract.COMMANDS["status"]["summary"])

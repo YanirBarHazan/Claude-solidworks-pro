@@ -160,7 +160,8 @@ def in_background(fn, *a):
     return t, box
 
 
-def wait_busy(swx, timeout=5):
+def wait_busy(swx, timeout=20):
+    """A cold CI runner can take seconds to start the job (windows-latest: 'never busy' at 5 s)."""
     t0 = time.time()
     while time.time() - t0 < timeout:
         r = swx.call("status", [])["result"]
@@ -257,10 +258,10 @@ def test_mcp_run_script_finishes_and_a_cancelled_call_stops_the_script(worker, m
         with pytest.raises(asyncio.CancelledError):
             await task
         return done
-    out = asyncio.run(asyncio.wait_for(go(), 20))
+    out = asyncio.run(asyncio.wait_for(go(), 60))
     assert "hello from mcp" in out and "[ok" in out
     t0 = time.time()
-    while worker.swx.call("status", [])["result"].get("busy") and time.time() - t0 < 5:
+    while worker.swx.call("status", [])["result"].get("busy") and time.time() - t0 < 20:
         time.sleep(0.05)
     st = worker.swx.call("status", [])["result"]
     assert not st["busy"] and st["last"]["stop"] in ("user", "client gone")

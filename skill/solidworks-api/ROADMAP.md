@@ -12,8 +12,10 @@ Each tool ships only after a live run on 2019 and 2025 with its numbers checked.
 2026-12-09: 15 tools in `swtools.py`, live 28 / 28 on SolidWorks 2025 (`scripts/live_tools_test.py`, a copy of a
 3-part assembly): rows 1 `components`, 2 `insert_component`, 3 `mate`, 6 + 14 `measure`, 7 `replace_component`,
 8 `component_state`, 12 `mass`, 15 `make_drawing`, 16 `drawing_check`, 17 + 25 `export`, 18 via `property`,
-24 `verify`, 26 `feature_state`, 27 `property`, 28 `material`, 32 `rebuild` (4 and 5 = `asm_check`). Not yet:
-9, 10, 11, 13, 19-23, 29-31, 33-35, and the 2019 run of the new ones.
+24 `verify`, 26 `feature_state`, 27 `property`, 28 `material`, 32 `rebuild` (4 and 5 = `asm_check`).
+Batch 2 the same day, live 42 / 42 with batch 1: 9 `component_config`, 21 `bom`, 23 `sheet` (scale), 29 `chamfer`,
+31 `configuration`, 33 `open` / `close`, 34 `save_as`, 35 `undo`. Not yet: 10, 11, 13, 19, 20, 22, 30, and the
+2019 run of all of them.
 
 | # | Tool | What it does | Answers with |
 |---|---|---|---|

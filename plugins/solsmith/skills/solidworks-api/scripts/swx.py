@@ -23,6 +23,15 @@
     python swx.py mate --type coincident|concentric|parallel|perpendicular|tangent|distance|angle --a E1 --b E2 [--value V] [--var G]
     python swx.py replace_component NEW_FILE --name PART-1 [--all] [--config C]
     python swx.py make_drawing MODEL [--out BASE] [--paper A3] [--formats pdf,dxf] [--no-dims] [--no-bom] [--section]
+    python swx.py open FILE [--hidden]   open a document (active, or hidden)
+    python swx.py close [--discard]   close; refused with unsaved changes unless --discard
+    python swx.py save_as NEW_PATH [--copy] [--overwrite]   save under a new name, or a copy
+    python swx.py configuration [--activate C] [--add C]   list / show / add configurations
+    python swx.py component_config --name PART-1 --config C [--all]   the configuration a component uses
+    python swx.py sheet [--scale 1:5]   drawing sheets: size, scale, projection, views
+    python swx.py bom [--view V] [--balloons]   insert / check the BOM of an assembly drawing
+    python swx.py chamfer D [--edges selected|x|y|z] [--angle 45] [--name N] [--var V]   chamfer, distance driven by a new global
+    python swx.py undo [N]   undo the last N operations (only when the user chose it)
     python swx.py status            what runs now, for how long, its last step (answers at once, also while busy)
     python swx.py cancel            stop the running script at its next step; the worker stays up
     python swx.py ping
@@ -132,10 +141,16 @@ def call(cmd, args):
         s.sendall((json.dumps(req) + "\n").encode("utf-8"))
         data = b""
         while not data.endswith(b"\n"):
-            chunk = s.recv(65536)
+            try:
+                chunk = s.recv(65536)
+            except ConnectionResetError:
+                break                   # the answer, if it came whole, is still in data
             if not chunk:
                 break
             data += chunk
+    if not data.endswith(b"\n"):
+        return {"ok": False, "result": f"the worker closed the connection before answering {cmd}: check `status`; "
+                                       "a changing command may or may not have run"}
     return json.loads(data.decode("utf-8"))
 
 

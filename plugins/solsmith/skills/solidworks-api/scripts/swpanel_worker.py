@@ -531,6 +531,33 @@ class Worker:
     def make_drawing(self, args):
         return swtools.make_drawing(self, args)
 
+    def open(self, args):
+        return swtools.open_doc(self, args)
+
+    def close(self, args):
+        return swtools.close_doc(self, args)
+
+    def save_as(self, args):
+        return swtools.save_as(self, args)
+
+    def configuration(self, args):
+        return swtools.configuration(self, args)
+
+    def component_config(self, args):
+        return swtools.component_config(self, args)
+
+    def sheet(self, args):
+        return swtools.sheet(self, args)
+
+    def bom(self, args):
+        return swtools.bom(self, args)
+
+    def chamfer(self, args):
+        return swtools.chamfer(self, args)
+
+    def undo(self, args):
+        return swtools.undo(self, args)
+
     # ---------- fillet ----------
     def link_new_global(self, doc, feat, var, value):
         """Drive the feature's first dimension by a new global variable (as the skill does for its own parts)."""
@@ -765,6 +792,9 @@ def _read_line(conn):
 def _reply(conn, out):
     try:
         conn.sendall((json.dumps(out, ensure_ascii=False, default=str) + "\n").encode("utf-8"))
+        # FIN after the answer, before the socket is closed: closing it while the reader thread still waits in
+        # recv() on it could reset the connection on Windows and drop the answer (ConnectionResetError in swx)
+        conn.shutdown(socket.SHUT_WR)
     except OSError:         # the caller went away (stopped, timed out): nobody to answer
         pass
     finally:

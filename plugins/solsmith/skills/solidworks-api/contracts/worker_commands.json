@@ -591,6 +591,221 @@
       ],
       "result": "{ok, line, scale, views, dims, dangling, off_sheet, bom_ok, balloons, files, problems}"
     },
+    "open": {
+      "summary": "Open a part, assembly or drawing: visible and active, or --hidden for background work. Answers with its title and rebuild errors.",
+      "changes_model": false,
+      "args": [
+        {
+          "name": "file",
+          "kind": "path",
+          "required": true,
+          "help": ".sldprt / .sldasm / .slddrw"
+        },
+        {
+          "name": "--hidden",
+          "kind": "flag",
+          "help": "open without showing it"
+        }
+      ],
+      "result": "{doc, kind, path, was_open, visible, rebuild_errors}"
+    },
+    "close": {
+      "summary": "Close a document. One with unsaved changes is refused unless --discard (its changes are then lost: only when the user said so).",
+      "changes_model": false,
+      "args": [
+        {
+          "name": "--discard",
+          "kind": "flag",
+          "help": "close without saving the changes"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{closed, discarded_changes}"
+    },
+    "save_as": {
+      "summary": "Save under a new name (the open document takes it; open assemblies follow), or --copy (the document keeps its name). Never replaces a file without --overwrite.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "file",
+          "kind": "path",
+          "required": true,
+          "help": "new path, same type"
+        },
+        {
+          "name": "--copy",
+          "kind": "flag",
+          "help": "save a copy"
+        },
+        {
+          "name": "--overwrite",
+          "kind": "flag",
+          "help": "replace an existing file"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, file, was, copy, saved}"
+    },
+    "configuration": {
+      "summary": "Configurations of a part or assembly: list them, --activate NAME, or --add NAME (copied from the active one, then active).",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "--activate",
+          "kind": "option",
+          "help": "configuration to show"
+        },
+        {
+          "name": "--add",
+          "kind": "option",
+          "help": "new configuration name"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, configurations, active_before, active, added, size, rebuild_errors}"
+    },
+    "component_config": {
+      "summary": "Set the configuration an assembly component uses (one instance, or --all matching); mate and rebuild errors after.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "--name",
+          "kind": "option",
+          "help": "component name or pattern",
+          "required": true
+        },
+        {
+          "name": "--config",
+          "kind": "option",
+          "help": "configuration",
+          "required": true
+        },
+        {
+          "name": "--all",
+          "kind": "flag",
+          "help": "every matching component"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, changed[{component, before, after}], ok, mate_errors, rebuild_errors, saved}"
+    },
+    "sheet": {
+      "summary": "A drawing's sheets: size, scale, projection, format, views; --scale A:B changes the current sheet's scale.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "--scale",
+          "kind": "option",
+          "help": "e.g. 1:5"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, current, sheets[{sheet, size_mm, scale, projection, format, views}], scale_before}"
+    },
+    "bom": {
+      "summary": "Insert a top-level BOM on a drawing view of an assembly (the first, or --view NAME) and check its quantities against the assembly; an existing BOM is checked, not doubled. --balloons adds balloons.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "--view",
+          "kind": "option",
+          "help": "drawing view name"
+        },
+        {
+          "name": "--balloons",
+          "kind": "flag",
+          "help": "add balloons"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, view, assembly, inserted, boms[{rows, matches_assembly, differs}], balloons, ok, saved}"
+    },
+    "chamfer": {
+      "summary": "Chamfer edges (distance x 45 deg, or --angle); the distance is driven by a new global variable so it can be edited later.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "distance",
+          "kind": "number",
+          "required": true,
+          "help": "mm"
+        },
+        {
+          "name": "--edges",
+          "kind": "option",
+          "help": "which edges",
+          "choices": [
+            "selected",
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        {
+          "name": "--angle",
+          "kind": "option",
+          "help": "degrees (default 45)",
+          "number": true
+        },
+        {
+          "name": "--name",
+          "kind": "option",
+          "help": "feature name"
+        },
+        {
+          "name": "--var",
+          "kind": "option",
+          "help": "global variable name"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{feature, edges, distance_mm, angle_deg, global, dimension, rebuild_errors, size_before, size_after, saved}"
+    },
+    "undo": {
+      "summary": "Undo the last N operations of a document (Ctrl+Z), e.g. after a stopped script - only when the user chose it. Lists the features removed.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "steps",
+          "kind": "number",
+          "help": "1 to 50 (default 1)"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, steps, features_removed, features_added, rebuild_errors, saved}"
+    },
     "snapshot": {
       "summary": "Save a picture (PNG) of a document, for the tab's chat and the agents strip. The document is shown for a moment and the user's active document comes back.",
       "changes_model": false,

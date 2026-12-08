@@ -168,6 +168,47 @@ def main():
         r, s = call("export", "pdf", "--out", os.path.join(out, "again.pdf"), "--doc", base_out + ".SLDDRW")
         check("export pdf (drawing)", r["ok"] and os.path.exists(os.path.join(out, "again.pdf")), r, s)
 
+    # ---- batch 2: documents, configurations, drawings, parts
+    r, s = call("configuration", "--add", "CLAUDE_T", "--doc", base)
+    check("configuration --add", r["ok"] and r["result"]["active"] == "CLAUDE_T", r, s)
+    r, s = call("configuration", "--activate", "Default", "--doc", base)
+    check("configuration --activate", r["ok"] and r["result"]["active"] == "Default", r, s)
+    r, s = call("component_config", "--name", comp_a, "--config", "CLAUDE_T", *D)
+    check("component_config", r["ok"] and r["result"]["ok"], r, s)
+    r, s = call("component_config", "--name", comp_a, "--config", "Default", *D)
+    check("component_config back", r["ok"] and r["result"]["ok"], r, s)
+    for edges in ("z", "y", "x"):
+        r, s = call("chamfer", "0.5", "--edges", edges, "--doc", base)
+        if r["ok"] or "no straight edges" not in json.dumps(r.get("result")):
+            break
+    ok = r["ok"] and r["result"].get("global") and not r["result"].get("rebuild_errors")
+    check(f"chamfer (edges {edges}, driven by a global)", ok, r, s)
+    if r["ok"]:
+        name = r["result"]["feature"]
+        r, s = call("undo", "1", "--doc", base)
+        check("undo removes the chamfer", r["ok"] and name in r["result"]["features_removed"], r, s)
+    copy = os.path.join(out, "ASM_COPY.SLDASM")
+    r, s = call("save_as", copy, "--copy", *D)
+    check("save_as --copy", r["ok"] and os.path.exists(copy), r, s)
+    nb = os.path.join(out, "NOBOM_drw")
+    r, s = call("make_drawing", asm, "--out", nb, "--no-bom")
+    check("make_drawing --no-bom (stays open)", r["ok"], r, s)
+    if r["ok"]:
+        dd = ["--doc", nb + ".SLDDRW"]
+        r, s = call("bom", "--balloons", *dd)
+        check("bom inserted + balloons = assembly", r["ok"] and r["result"]["inserted"] and r["result"]["ok"], r, s)
+        r, s = call("bom", *dd)
+        check("bom not doubled", r["ok"] and not r["result"]["inserted"], r, s)
+        r, s = call("sheet", "--scale", "1:4", *dd)
+        sc = [x["scale"] for x in (r.get("result") or {}).get("sheets", [])] if r["ok"] else []
+        check("sheet --scale 1:4", r["ok"] and "1:4" in sc, r, s)
+        r, s = call("close", *dd)
+        check("close refuses unsaved changes", not r["ok"] and "unsaved" in json.dumps(r["result"]), r, s)
+        r, s = call("close", "--discard", *dd)
+        check("close --discard", r["ok"], r, s)
+    r, s = call("open", copy, "--hidden")
+    check("open --hidden", r["ok"] and not r["result"]["visible"], r, s)
+
     r = close_test_docs(folder, out)
     print("closed the test copies without saving" if r.get("ok") else f"could not close the test copies: {r}")
     n_ok = sum(1 for x in RESULTS if x["ok"])

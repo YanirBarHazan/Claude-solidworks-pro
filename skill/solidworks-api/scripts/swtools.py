@@ -712,3 +712,288 @@ def make_drawing(w, args):
     keep = ("ok", "line", "scale", "views", "dims", "dangling", "off_sheet", "bom_ok", "balloons", "files", "problems",
             "preview")
     return {key: rep.get(key) for key in keep if key in rep}
+
+
+# ================================================================ batch 2: documents, configurations, drawings, parts
+def open_doc(w, args):
+    """Open a part / assembly / drawing (visible and active, or --hidden for background work)."""
+    pos, _opt, fl = parse(args, flags=("--hidden",))
+    path = os.path.abspath(pos[0])
+    if not os.path.exists(path):
+        raise FileNotFoundError(path)
+    dtype = {".sldprt": 1, ".sldasm": 2, ".slddrw": 3}.get(os.path.splitext(path)[1].lower())
+    if dtype is None:
+        raise ValueError(f"not a SolidWorks file: {path}")
+    d = w.sw.GetOpenDocumentByName(path)
+    was_open = d is not None
+    if d is None:
+        hidden = "--hidden" in fl
+        if hidden:
+            w.sw.DocumentVisible(False, dtype)
+        try:
+            r = w.sw.OpenDoc6(path, dtype, k("swOpenDocOptions_Silent", 1), "", 0, 0)
+        finally:
+            if hidden:
+                w.sw.DocumentVisible(True, dtype)
+        d = r[0] if isinstance(r, tuple) else r
+        if d is None:
+            raise RuntimeError(f"cannot open {path}: {r}")
+    d = T(d, "IModelDoc2")
+    if "--hidden" not in fl:
+        w.sw.ActivateDoc3(d.GetTitle(), False, 0, 0)
+    return {"doc": d.GetTitle(), "kind": KINDS.get(dtype), "path": path, "was_open": was_open,
+            "visible": bool(d.Visible), "rebuild_errors": w.errors(d) if dtype != 3 else []}
+
+
+def close_doc(w, args):
+    """Close a document. One with unsaved changes is refused unless --discard (its changes are then lost)."""
+    doc, rest = w.target(args)
+    _pos, _opt, fl = parse(rest, flags=("--discard",))
+    title = doc.GetTitle()
+    if doc.GetSaveFlag() and "--discard" not in fl:
+        raise RuntimeError(f"{title} has unsaved changes: save it, or pass --discard to close without saving")
+    w.sw.CloseDoc(title)
+    return {"closed": title, "discarded_changes": bool("--discard" in fl)}
+
+
+def save_as(w, args):
+    """Save under a new name (the open document takes the new name; open assemblies follow it), or --copy (the
+    open document keeps its name). Never replaces a file without --overwrite."""
+    doc, rest = w.target(args)
+    pos, _opt, fl = parse(rest, flags=("--copy", "--overwrite"))
+    out = os.path.abspath(pos[0])
+    ext = {1: ".sldprt", 2: ".sldasm", 3: ".slddrw"}[doc.GetType()]
+    if os.path.splitext(out)[1].lower() != ext:
+        raise ValueError(f"save_as: a {KINDS[doc.GetType()]} is saved as {ext.upper()}")
+    if os.path.exists(out) and "--overwrite" not in fl:
+        raise FileExistsError(f"save_as: {out} exists; pass --overwrite to replace it")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    old = doc.GetPathName()
+    opts = k("swSaveAsOptions_Silent", 1) | (k("swSaveAsOptions_Copy", 2) if "--copy" in fl else 0)
+    r = doc.Extension.SaveAs(out, 0, opts, None, 0, 0)
+    ok = r[0] if isinstance(r, tuple) else r
+    if not ok or not os.path.exists(out):
+        raise RuntimeError(f"save_as failed: {r}")
+    return {"doc": doc.GetTitle(), "file": out, "was": old or None, "copy": "--copy" in fl, "saved": True}
+
+
+def configuration(w, args):
+    """List configurations (with the active one); --activate NAME shows one; --add NAME adds one (copied from the
+    active one) and activates it."""
+    doc, rest = w.target(args)
+    need(doc, "model", "configuration")
+    _pos, opt, _fl = parse(rest, options=("--activate", "--add"))
+    names = list(doc.GetConfigurationNames() or ())
+    before = doc.ConfigurationManager.ActiveConfiguration.Name
+    r = {"doc": doc.GetTitle()}
+    if "--add" in opt:
+        new = opt["--add"]
+        if new in names:
+            raise ValueError(f"configuration {new!r} exists already")
+        c = doc.ConfigurationManager.AddConfiguration2(new, "", "", 0, before, "", True)
+        if c is None:
+            raise RuntimeError(f"configuration {new!r} not added")
+        doc.ShowConfiguration2(new)
+        r["added"] = new
+    if "--activate" in opt:
+        name = opt["--activate"]
+        if name not in names:
+            raise KeyError(f"no configuration {name!r}; configurations: {names}")
+        if not doc.ShowConfiguration2(name):
+            raise RuntimeError(f"configuration {name!r} not shown")
+        doc.EditRebuild3()
+    r.update(configurations=list(doc.GetConfigurationNames() or ()), active_before=before,
+             active=doc.ConfigurationManager.ActiveConfiguration.Name)
+    if "--add" in opt or "--activate" in opt:
+        r.update(size=w.size(doc), rebuild_errors=w.errors(doc), saved=False)
+    return r
+
+
+def component_config(w, args):
+    """The configuration a component uses (one instance, or --all that match)."""
+    doc, rest = w.target(args)
+    need(doc, "assembly", "component_config")
+    _pos, opt, fl = parse(rest, flags=("--all",), options=("--name", "--config"))
+    comps = match_comps(doc, opt["--name"])
+    if len(comps) > 1 and "--all" not in fl:
+        raise ValueError(f"{len(comps)} components match {opt['--name']!r}: name one, or pass --all")
+    changed = []
+    for x in comps:
+        m = x.GetModelDoc2()
+        cfgs = list(T(m, "IModelDoc2").GetConfigurationNames() or ()) if m is not None else []
+        if cfgs and opt["--config"] not in cfgs:
+            raise KeyError(f"{x.Name2}: no configuration {opt['--config']!r}; it has {cfgs}")
+        old = x.ReferencedConfiguration
+        x.ReferencedConfiguration = opt["--config"]
+        changed.append({"component": x.Name2, "before": old, "after": None, "_c": x})
+    doc.EditRebuild3()
+    for row in changed:
+        row["after"] = row.pop("_c").ReferencedConfiguration
+    import asmtools
+    return {"doc": doc.GetTitle(), "changed": changed,
+            "ok": all(r["after"] == opt["--config"] for r in changed),
+            "mate_errors": [{"mate": n, "error": c} for n, c, _w in asmtools.mate_errors(doc)],
+            "rebuild_errors": w.errors(doc), "saved": False}
+
+
+def sheet(w, args):
+    """The drawing's sheets: size, scale, projection, views; --scale A:B changes the current sheet's scale."""
+    doc, rest = w.target(args)
+    need(doc, "drawing", "sheet")
+    _pos, opt, _fl = parse(rest, options=("--scale",))
+    drw = T(doc, "IDrawingDoc")
+    cur = T(drw.GetCurrentSheet(), "ISheet")
+    r = {"doc": doc.GetTitle(), "current": cur.GetName()}
+    if "--scale" in opt:
+        a, _, b = opt["--scale"].partition(":")
+        a, b = float(a), float(b or 1)
+        old = cur.GetProperties2()
+        with shown(w, doc):
+            ok = cur.SetScale(a, b, True, False)
+            doc.EditRebuild3()
+        r["scale_before"] = f"{old[2]:g}:{old[3]:g}"
+        if not ok:
+            raise RuntimeError(f"scale {opt['--scale']} not applied")
+    rows = []
+    for name in (drw.GetSheetNames() or ()):
+        s = T(drw.Sheet(name), "ISheet")
+        p = s.GetProperties2()
+        rows.append({"sheet": name, "size_mm": [round(p[5] * MM), round(p[6] * MM)], "scale": f"{p[2]:g}:{p[3]:g}",
+                     "projection": "first angle" if p[4] else "third angle", "format": os.path.basename(
+                         s.GetTemplateName() or "") or None})
+    r["sheets"] = rows
+    for sname, _sv, views in _views_by_sheet(drw):
+        for row in rows:
+            if row["sheet"] == sname:
+                row["views"] = [v.GetName2() for v in views]
+    if "--scale" in opt:
+        r["saved"] = False
+    return r
+
+
+def bom(w, args):
+    """Insert a BOM (top level) on a drawing view of an assembly - the first such view, or --view NAME - and check
+    its quantities against the assembly; --balloons adds balloons. A BOM already there is checked, not doubled."""
+    import drawings
+    doc, rest = w.target(args)
+    need(doc, "drawing", "bom")
+    _pos, opt, fl = parse(rest, flags=("--balloons",), options=("--view",))
+    drw = T(doc, "IDrawingDoc")
+    views = [v for _s, _sv, vs in _views_by_sheet(drw) for v in vs]
+    if "--view" in opt:
+        views = [v for v in views if v.GetName2() == opt["--view"]]
+        if not views:
+            raise KeyError(f"no view {opt['--view']!r}")
+    host = next((v for v in views if v.ReferencedDocument is not None
+                 and T(v.ReferencedDocument, "IModelDoc2").GetType() == 2), None)
+    if host is None:
+        raise RuntimeError("no drawing view of an assembly to hang the BOM on")
+    model = T(host.ReferencedDocument, "IModelDoc2")
+    existing = drawing_check(w, args if "--doc" in args else [])
+    boms = [b for sh in existing["sheets"] for b in sh.get("boms", [])]
+    r = {"doc": doc.GetTitle(), "view": host.GetName2(), "assembly": model.GetTitle()}
+    if boms:
+        r.update(inserted=False, boms=boms)
+    else:
+        sheet_ = T(drw.GetCurrentSheet(), "ISheet")
+        p = sheet_.GetProperties2()
+        wd, ht = p[5], p[6]
+        with shown(w, doc):
+            table = host.InsertBomTable4(False, 0.07 * wd, ht - 0.04 * ht, k("swBOMConfigurationAnchor_TopLeft", 1),
+                                         k("swBomType_TopLevelOnly", 2), host.ReferencedConfiguration,
+                                         drawings.bom_template(w.sw), False, k("swNumberingType_None", 0), False)
+            doc.ForceRebuild3(False)
+        if table is None:
+            raise RuntimeError("BOM table not created (template?)")
+        after = drawing_check(w, args if "--doc" in args else [])
+        r.update(inserted=True, boms=[b for sh in after["sheets"] for b in sh.get("boms", [])])
+    if "--balloons" in fl:
+        with shown(w, doc):
+            doc.ClearSelection2(True)
+            doc.Extension.SelectByID2(host.GetName2(), "DRAWINGVIEW", 0, 0, 0, False, 0, None, 0)
+            notes = drw.AutoBalloon5(drw.CreateAutoBalloonOptions())
+            doc.ClearSelection2(True)
+        r["balloons"] = len(notes) if notes else 0
+    r["ok"] = all(b.get("matches_assembly") for b in r["boms"]) and bool(r["boms"])
+    r["saved"] = False
+    return r
+
+
+def _select_edges(doc, spec):
+    """'selected' (the user's selection) or x | y | z: every straight edge of the part parallel to that axis."""
+    if spec == "selected":
+        sm = T(doc.SelectionManager, "ISelectionMgr")
+        n = sum(1 for i in range(1, sm.GetSelectedObjectCount2(-1) + 1) if sm.GetSelectedObjectType3(i, -1) == 1)
+        if n == 0:
+            raise RuntimeError("--edges selected: no edges selected")
+        return n
+    ax, n = "xyz".index(spec), 0
+    doc.ClearSelection2(True)
+    for b in T(doc, "IPartDoc").GetBodies2(0, True) or ():
+        for e in T(b, "IBody2").GetEdges() or ():
+            e = T(e, "IEdge")
+            if not T(e.GetCurve(), "ICurve").IsLine():
+                continue
+            ps = T(e.GetStartVertex(), "IVertex").GetPoint()
+            pe = T(e.GetEndVertex(), "IVertex").GetPoint()
+            d = [pe[i] - ps[i] for i in range(3)]
+            ln = sum(x * x for x in d) ** 0.5
+            if ln > 1e-9 and abs(abs(d[ax]) / ln - 1) < 1e-6:
+                T(e, "IEntity").Select4(True, None)
+                n += 1
+    if n == 0:
+        raise RuntimeError(f"no straight edges parallel to {spec}")
+    return n
+
+
+def chamfer(w, args):
+    """Chamfer (distance x 45 deg, or --angle) on the selected edges or every straight edge parallel to x / y / z;
+    the distance is driven by a new global variable, as fillet does."""
+    doc, rest = w.target(args)
+    need(doc, "part", "chamfer")
+    pos, opt, _fl = parse(rest, options=("--edges", "--angle", "--name", "--var"))
+    with shown(w, doc):       # a hidden part's equation manager ignores the new global (as for set)
+        return _chamfer(w, doc, pos, opt)
+
+
+def _chamfer(w, doc, pos, opt):
+    dist, ang = float(pos[0]), float(opt.get("--angle", 45))
+    n = _select_edges(doc, opt.get("--edges", "selected").lower())
+    before = w.size(doc)
+    f = doc.FeatureManager.InsertFeatureChamfer(4, k("swChamferAngleDistance", 1), dist / MM,
+                                                ang * 3.141592653589793 / 180, 0, 0, 0, 0)
+    if f is None:
+        doc.ClearSelection2(True)
+        raise RuntimeError(f"chamfer failed on {n} edges (distance too large?)")
+    f = T(f, "IFeature")
+    existing = {x["name"] for x in w.features(doc, 500)}
+    name = opt.get("--name") or next(f"CHAMFER{i}" for i in range(1, 999) if f"CHAMFER{i}" not in existing)
+    f.Name = name
+    var = opt.get("--var") or f"{name}_D"
+    r = {"feature": f.Name, "edges": n, "distance_mm": dist, "angle_deg": ang}
+    try:
+        r["global"], r["dimension"] = var, w.link_new_global(doc, f, var, dist)
+    except Exception as e:
+        r["global_error"] = f"{type(e).__name__}: {e}"[:200]
+    doc.ClearSelection2(True)
+    doc.ForceRebuild3(False)
+    r.update(rebuild_errors=w.errors(doc), size_before=before, size_after=w.size(doc), saved=False)
+    return r
+
+
+def undo(w, args):
+    """Undo the last N SolidWorks operations of a document (Ctrl+Z), e.g. after a stopped script - only when the
+    user chose it. Reports the features before and after."""
+    doc, rest = w.target(args)
+    pos, _opt, _fl = parse(rest)
+    n = int(float(pos[0])) if pos else 1
+    if not 1 <= n <= 50:
+        raise ValueError("undo: 1 to 50 steps")
+    before = [x["name"] for x in w.features(doc, 100000)]
+    with shown(w, doc):       # live 2026-12-09 (2025): EditUndo2 on a hidden document threw after 23 s
+        doc.EditUndo2(n)
+        doc.EditRebuild3()
+    after = [x["name"] for x in w.features(doc, 100000)]
+    return {"doc": doc.GetTitle(), "steps": n, "features_removed": [x for x in before if x not in after][:50],
+            "features_added": [x for x in after if x not in before][:50], "rebuild_errors": w.errors(doc),
+            "saved": False}

@@ -70,6 +70,7 @@ never to open project files by double-click while two versions are installed.
 | 56 | Pro: `pro/drawing_read.py` (and any Pro module with a backslash line continuation) does not even compile on Windows - SyntaxError at import | the server sends CRLF text and `write_text` in text mode wrote CR CR LF | `sync_bundle` writes LF with `newline=""`; a bundle with CR CR LF counts as missing and is downloaded again on the next check (tests/test_pro_bundle.py) |
 | 57 | (2025) `AddComponent5` returns None and a drawing's PDF export fails on a document opened hidden (`--doc`) | both need the document shown and active for the call | `swtools.shown()`: show + activate, then hide again and give the user's document back (2026-12-09) |
 | 58 | `IModelDoc2.FeatureByName` raises `AttributeError` (early-bound); `AddMate5` answers an `IMate2` whose `Name` is not the mate's | `FeatureByName` lives on `IPartDoc` / `IAssemblyDoc` / `IDrawingDoc`; the new mate is the last sub-feature of the Mates folder | `swtools.feature_by_name`, `swtools.last_mate` (2026-12-09) |
+| 59 | (2025) On a document opened hidden (`--doc`): `EditUndo2` threw after 23 s; a new chamfer's global was not added (the equation manager ignores a hidden part, as for `set`) | show the document for the call | `swtools.undo` / `chamfer` inside `shown()` (2026-12-09) |
 
 ## How this table is kept
 Every new failure gets a row in the same turn (symptom | cause found or suspected | status). Rows 10-20 come from one
