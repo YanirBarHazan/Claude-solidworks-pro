@@ -10,7 +10,8 @@
 Keyless activation: the customer never sees a key. `buy` (or the tab's "Upgrade to Pro") registers this PC with the
 email the customer pays with; the payment binds the licence to the PC and the key arrives here only (never printed).
 The PC id is tied to Windows (MachineGuid): a copied config file does not carry Pro to another PC.
-Stdlib only. Stores the key in %APPDATA%\\claude-solidworks\\pro.json (or ~/.config/claude-solidworks).
+Stdlib only. Stores the key in %APPDATA%\\claude-solidworks\\pro.json (or ~/.config/claude-solidworks); on Windows
+the key is encrypted there with DPAPI (only this Windows user on this PC can read it back).
 Activation registers the Pro MCP server with Claude Code (`claude mcp add ... swpro`), so the Pro tools
 appear in Claude's tool list. They run on the Pro server and stop working when the subscription ends.
 """
@@ -62,11 +63,56 @@ def machine_hash() -> str:
     return hashlib.sha256(f"swpro|{guid}".encode()).hexdigest()[:32]
 
 
+def _dpapi(data: bytes, protect: bool) -> bytes | None:
+    """Windows DPAPI (CryptProtectData / CryptUnprotectData), current user scope. None off Windows or on failure."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class BLOB(ctypes.Structure):
+            _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+        buf = ctypes.create_string_buffer(data, len(data))
+        src, out = BLOB(len(data), buf), BLOB()
+        entropy = b"claude-solidworks-pro"
+        ebuf = ctypes.create_string_buffer(entropy, len(entropy))
+        ent = BLOB(len(entropy), ebuf)
+        fn = ctypes.windll.crypt32.CryptProtectData if protect else ctypes.windll.crypt32.CryptUnprotectData
+        if not fn(ctypes.byref(src), None, ctypes.byref(ent), None, None, 0x1, ctypes.byref(out)):  # UI_FORBIDDEN
+            return None
+        try:
+            return ctypes.string_at(out.pbData, out.cbData)
+        finally:
+            ctypes.windll.kernel32.LocalFree(out.pbData)
+    except Exception:
+        return None
+
+
+def protect_key(key: str) -> dict:
+    """What pro.json stores for the key: DPAPI-encrypted on Windows, plain elsewhere."""
+    enc = _dpapi(key.encode(), True)
+    return {"key_dpapi": base64.b64encode(enc).decode()} if enc else {"key": key}
+
+
+def unprotect_key(cfg: dict) -> str | None:
+    if cfg.get("key_dpapi"):
+        raw = _dpapi(base64.b64decode(cfg["key_dpapi"]), False)
+        return raw.decode() if raw else None
+    return cfg.get("key")
+
+
 def load() -> dict:
     try:
         cfg = json.loads(_config_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         cfg = {}
+    if cfg.get("key_dpapi"):          # written by the security hardening (PR #15): Pro stayed off here without this
+        key = unprotect_key(cfg)
+        cfg.pop("key_dpapi", None)
+        if key:
+            cfg["key"] = key
     m = machine_hash()
     if cfg.get("machine") and cfg["machine"] != m:    # the file came from another PC: nothing of it counts here
         cfg = {"machine": m}
@@ -78,7 +124,10 @@ def load() -> dict:
 def save(cfg: dict) -> None:
     p = _config_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    out = {k: v for k, v in cfg.items() if k != "key"}
+    if cfg.get("key"):
+        out.update(protect_key(cfg["key"]))
+    p.write_text(json.dumps(out, indent=2), encoding="utf-8")
 
 
 def device_id(cfg: dict) -> str:
