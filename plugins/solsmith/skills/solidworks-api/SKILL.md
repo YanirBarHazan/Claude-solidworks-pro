@@ -152,7 +152,11 @@ the warnings before answering a complaint; a warning that repeats is a fix to th
   instead of re-reading the feature tree), `info` (document, selection with geometry in part
   and assembly coordinates, features, equations, size), `set NAME=VALUE [--selected]` (in place), `fillet`, `save`,
   `run script.py [--timeout S]`, `asm_check [--interference]` (assembly health, read-only) - ~0.2 s each
-  instead of a 2 s start-up per script (`references/panel.md`).
+  instead of a 2 s start-up per script. Structured tools (`swtools.py`), one call each instead of a script:
+  `components`, `mass`, `measure`, `verify`, `drawing_check`, `export`, `rebuild`, `component_state`,
+  `feature_state`, `property`, `material`, `insert_component`, `mate`, `replace_component`, `make_drawing`
+  (`python swx.py` lists their arguments; checked live by `live_tools_test.py` on a copy of an assembly)
+  (`references/panel.md`).
   `status` / `cancel` answer at once while a script runs: `cancel` (also the tab's Stop, a timeout - 600 s by
   default - or a killed `swx` call) stops the script at its next step and keeps the worker (`swctl.py`); call
   `step("text", i, n)` between the steps of a long script for progress (PartBuilder and asmtools already do).

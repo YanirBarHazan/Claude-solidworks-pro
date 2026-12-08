@@ -3,7 +3,7 @@ connection and the skill's modules loaded, so each command costs milliseconds in
 Started by swpanel_taskpane.py; commands come from swx.py over 127.0.0.1 (token in the panel folder).
 
 Commands: contracts/worker_commands.json (ping, card, info, set, fillet, save, snapshot, run, asm_check,
-status, cancel). The
+the structured tools of swtools.py, status, cancel). The
 dispatch below accepts only those; status and cancel are answered at once by a reader thread, also while a command
 runs (swctl.py: stop, timeout, progress); tests/test_contracts.py keeps this file, swx.py, the MCP server and the tab's prompt in step with it.
 """
@@ -34,6 +34,7 @@ import sw_common as c  # noqa: E402
 import swcad  # noqa: E402
 import scriptcheck  # noqa: E402
 import swctl  # noqa: E402
+import swtools  # noqa: E402
 from sw_common import T  # noqa: E402
 
 MM = 1000.0
@@ -482,6 +483,53 @@ class Worker:
         else:
             out["interference"] = "not checked: add --interference (can take minutes on a big assembly)"
         return out
+
+
+    # ---------- structured tools (swtools.py): one command per common operation ----------
+    def components(self, args):
+        return swtools.components(self, args)
+
+    def mass(self, args):
+        return swtools.mass(self, args)
+
+    def measure(self, args):
+        return swtools.measure(self, args)
+
+    def verify(self, args):
+        return swtools.verify(self, args)
+
+    def drawing_check(self, args):
+        return swtools.drawing_check(self, args)
+
+    def export(self, args):
+        return swtools.export(self, args)
+
+    def rebuild(self, args):
+        return swtools.rebuild(self, args)
+
+    def component_state(self, args):
+        return swtools.component_state(self, args)
+
+    def feature_state(self, args):
+        return swtools.feature_state(self, args)
+
+    def property(self, args):
+        return swtools.property(self, args)
+
+    def material(self, args):
+        return swtools.material(self, args)
+
+    def insert_component(self, args):
+        return swtools.insert_component(self, args)
+
+    def mate(self, args):
+        return swtools.mate(self, args)
+
+    def replace_component(self, args):
+        return swtools.replace_component(self, args)
+
+    def make_drawing(self, args):
+        return swtools.make_drawing(self, args)
 
     # ---------- fillet ----------
     def link_new_global(self, doc, feat, var, value):

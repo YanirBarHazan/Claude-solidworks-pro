@@ -23,7 +23,7 @@ def test_contract_shape():
     for name, spec in contract.COMMANDS.items():
         assert spec["summary"] and isinstance(spec["changes_model"], bool), name
         for a in spec["args"]:
-            assert a["kind"] in ("flag", "option", "number", "path", "list"), (name, a)
+            assert a["kind"] in ("flag", "option", "number", "path", "list", "text"), (name, a)
 
 
 def test_worker_has_a_method_for_every_command_and_dispatches_only_through_the_contract():
@@ -59,7 +59,17 @@ def test_panel_prompt_lists_every_user_command():
 @pytest.mark.parametrize("cmd,args", [
     ("set", ["A=1", "B=2.5", "--selected"]), ("fillet", ["2", "--edges", "x", "--name", "F1", "--var", "F1_R"]),
     ("card", []), ("card", ["--full"]), ("info", ["--full"]), ("save", []), ("run", ["x.py"]), ("ping", []),
-    ("run", ["x.py", "--timeout", "120"]), ("run", ["--background", "x.py"]), ("status", []), ("cancel", [])])
+    ("run", ["x.py", "--timeout", "120"]), ("run", ["--background", "x.py"]), ("status", []), ("cancel", []),
+    ("components", ["--full"]), ("mass", []), ("measure", ["--a", "A-1", "--b", "PL_X@B-1"]),
+    ("verify", ["mass_kg=1.2", "x=100", "--tol", "2"]), ("verify", []), ("drawing_check", ["--doc", "x.slddrw"]),
+    ("export", ["step", "--out", "a.step", "--overwrite"]), ("rebuild", []),
+    ("component_state", ["--set", "hide", "--name", "BOLT*"]), ("feature_state", ["--set", "rename", "--name", "A",
+                                                                                   "--to", "B"]),
+    ("property", []), ("property", ["Part Number=P-100", "Description=Base plate"]), ("material", ["AISI 304"]),
+    ("insert_component", ["p.sldprt", "--at", "0,10,0", "--fix"]),
+    ("mate", ["--type", "distance", "--a", "PL_A@P-1", "--b", "Front Plane", "--value", "5", "--var", "GAP"]),
+    ("replace_component", ["new.sldprt", "--name", "P-1", "--all"]),
+    ("make_drawing", ["m.sldasm", "--paper", "A2", "--formats", "pdf,dxf", "--no-bom"])])
 def test_contract_accepts(cmd, args):
     contract.check(cmd, args)
 
@@ -67,7 +77,12 @@ def test_contract_accepts(cmd, args):
 @pytest.mark.parametrize("cmd,args", [
     ("active", []), ("__init__", []), ("set", []), ("set", ["A"]), ("fillet", ["x"]), ("fillet", []),
     ("fillet", ["2", "--edges", "q"]), ("fillet", ["2", "--name"]), ("save", ["x"]), ("card", ["--bogus"]),
-    ("run", []), ("run", ["x.py", "--timeout", "soon"]), ("run", ["x.py", "--timeout"]), ("cancel", ["now"])])
+    ("run", []), ("run", ["x.py", "--timeout", "soon"]), ("run", ["x.py", "--timeout"]), ("cancel", ["now"]),
+    ("measure", ["--a", "A-1"]), ("component_state", ["--set", "delete", "--name", "A"]),
+    ("component_state", ["--name", "A"]), ("feature_state", ["--set", "delete", "--name", "F"]), ("export", []),
+    ("material", []), ("mate", ["--type", "glue", "--a", "A", "--b", "B"]), ("mate", ["--a", "A", "--b", "B"]),
+    ("verify", ["mass"]), ("verify", ["--tol", "x"]), ("insert_component", []), ("make_drawing", []),
+    ("replace_component", ["new.sldprt"]), ("components", ["x"])])
 def test_contract_rejects(cmd, args):
     with pytest.raises(contract.ContractError):
         contract.check(cmd, args)

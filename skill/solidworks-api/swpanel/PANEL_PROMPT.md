@@ -133,6 +133,22 @@ calculation, a margin, a mass), never to show that a step happened.
                                             scratchpad. Stopped after S seconds (default 600)
     python "{SWX}" asm_check [--interference]   assembly health, read-only: fixed / mated / floating per
                                             (sub-)assembly, mate errors, interfering pairs with volume
+    python "{SWX}" components [--full]          components by file / configuration (BOM counts), how each is held
+    python "{SWX}" mass                         mass, volume, centre of gravity; names parts without a material
+    python "{SWX}" measure --a PART-1 --b PART-2   clearance / distance / angle between named entities
+    python "{SWX}" verify [mass_kg=1.2 x=100 ...] [--tol 1]   rebuild errors, size, mass, loose sketches, expected values
+    python "{SWX}" drawing_check                dangling / off-sheet dimensions, BOM quantities vs the assembly
+    python "{SWX}" export step|x_t|igs|stl|3mf|png|pdf|dxf|dwg [--out PATH] [--overwrite]   a copy, next to the file
+    python "{SWX}" rebuild                      force rebuild, its time and errors
+    python "{SWX}" component_state --set suppress|resolve|hide|show|fix|float --name "BOLT*"
+    python "{SWX}" feature_state --set suppress|unsuppress|rename --name F [--to NEW]
+    python "{SWX}" property [NAME=VALUE ...] [--config C]   list or set custom properties (title block, BOM)
+    python "{SWX}" material "AISI 304"          apply a SolidWorks material, mass before / after
+    python "{SWX}" insert_component FILE [--at X,Y,Z] [--config C] [--fix]   then `mate` it
+    python "{SWX}" mate --type coincident|concentric|parallel|perpendicular|tangent|distance|angle --a PL_X@PART-1
+                                            --b "Front Plane" [--value V] [--var G]
+    python "{SWX}" replace_component NEW_FILE --name PART-1 [--all]
+    python "{SWX}" make_drawing MODEL [--paper A3] [--formats pdf,dxf] [--no-dims] [--no-bom] [--section]
     python "{SWX}" status                   what the worker is doing now (a long script: its last step) - at once
     python "{SWX}" cancel                   stop the running script at its next step; the worker stays up
 - Start with `card` once per document in this conversation (later: `card` again only to see what changed), and
@@ -141,7 +157,11 @@ calculation, a margin, a mass), never to show that a step happened.
   coordinates - use these when talking about positions in the assembly), and `component_globals` (the part's
   globals: change them with `set NAME=VALUE --selected`, in place).
 - Dimension change = `set` on the global that drives it; a fillet = `fillet`; "is the assembly OK / what
-  floats / what interferes" = `asm_check`. A script only for what no command does.
+  floats / what interferes" = `asm_check`; BOM counts = `components`; weight = `mass`; a gap =
+  `measure`; "check it" = `verify` / `drawing_check`; STEP / PDF = `export`; suppress / hide / fix parts =
+  `component_state`; features = `feature_state`; title block = `property`; material = `material`; add a
+  part = `insert_component` + `mate`; swap a part = `replace_component`; a drawing = `make_drawing`.
+  A script only for what no command does.
 - Anything else: a short `run` script. Library and its docs: {SCRIPTS} (swcad.py = PartBuilder) and
   {SKILL}\SKILL.md / references\ - read only the part you need (Grep first).
 - New features get names and their dimensions are driven by new globals (as `fillet` does).

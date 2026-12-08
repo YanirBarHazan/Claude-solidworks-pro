@@ -162,6 +162,435 @@
       ],
       "result": "{doc, held_ok, assemblies[{name, ok, fixed, mated, floating, why}], mate_errors[], interference}"
     },
+    "components": {
+      "summary": "Components of an assembly grouped by file and configuration (= BOM counts) with how they are held (fixed / mated / floating / patterned / suppressed / hidden). Read-only.",
+      "changes_model": false,
+      "args": [
+        {
+          "name": "--full",
+          "kind": "flag",
+          "help": "every component name"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, files, totals{components, suppressed, fixed, floating, mated, patterned, hidden}, rows[{file, config, count, names, suppressed, fixed, floating}]}"
+    },
+    "mass": {
+      "summary": "Mass, volume, surface area and centre of gravity of a part or assembly; names the parts with no SolidWorks material (their mass is not real). Read-only.",
+      "changes_model": false,
+      "args": [
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, mass_kg, volume_mm3, area_mm2, density_kg_m3, center_of_mass_mm, material | parts_without_material, warning}"
+    },
+    "measure": {
+      "summary": "Minimum distance (and angle) between two named entities: components (PART-1, SUB-1/PART-2), planes, axes, points (PL_BASE@PART-1). Clearance between two components; 0 = they touch or overlap. Read-only.",
+      "changes_model": false,
+      "args": [
+        {
+          "name": "--a",
+          "kind": "option",
+          "help": "first entity name",
+          "required": true
+        },
+        {
+          "name": "--b",
+          "kind": "option",
+          "help": "second entity name",
+          "required": true
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{a, b, distance_mm, normal_distance_mm, center_distance_mm, angle_deg, note}"
+    },
+    "verify": {
+      "summary": "Check a part or assembly: rebuild (timed), rebuild errors, bodies, bounding box, volume, mass, material, sketches not fully defined; optional expected values KEY=VALUE (mass_kg, volume_mm3, x, y, z, bodies) within --tol percent.",
+      "changes_model": false,
+      "args": [
+        {
+          "name": "expect",
+          "kind": "list",
+          "pattern": "KEY=VALUE"
+        },
+        {
+          "name": "--tol",
+          "kind": "option",
+          "help": "percent (default 1)",
+          "number": true
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, ok, checks[{check, ok, got}], rebuild_errors, bbox_mm, bodies, volume_mm3, mass_kg, material, sketches_not_fully_defined}"
+    },
+    "drawing_check": {
+      "summary": "Check an existing drawing, every sheet: views and their models, dimensions per view, dangling and off-sheet dimensions, BOM quantities against the assembly. Read-only.",
+      "changes_model": false,
+      "args": [
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, ok, problems[], dims, sheets[{sheet, size_mm, views[{view, model, dims, dangling, off_sheet, bom}]}]}"
+    },
+    "export": {
+      "summary": "Export a copy: STEP / Parasolid / IGES / STL / 3MF / PNG of a part or assembly, PDF (all sheets) / DXF / DWG of a drawing. Default path: next to the document. Never replaces a file without --overwrite.",
+      "changes_model": false,
+      "args": [
+        {
+          "name": "format",
+          "kind": "text",
+          "required": true,
+          "help": "step, x_t, igs, stl, 3mf, png, pdf, dxf, dwg"
+        },
+        {
+          "name": "--out",
+          "kind": "option",
+          "help": "output path"
+        },
+        {
+          "name": "--overwrite",
+          "kind": "flag",
+          "help": "replace an existing file"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, file, kb}"
+    },
+    "rebuild": {
+      "summary": "Force a full rebuild (Ctrl+Q) of a document; the time it took and its rebuild errors.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, seconds, rebuild_errors}"
+    },
+    "component_state": {
+      "summary": "Suppress / resolve / hide / show / fix / float assembly components by name or file name (* and ? allowed, e.g. BOLT*).",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "--set",
+          "kind": "option",
+          "help": "what to do",
+          "required": true,
+          "choices": [
+            "suppress",
+            "resolve",
+            "hide",
+            "show",
+            "fix",
+            "float"
+          ]
+        },
+        {
+          "name": "--name",
+          "kind": "option",
+          "help": "component or file name pattern",
+          "required": true
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, action, changed[], count, not_changed[], rebuild_errors, saved}"
+    },
+    "feature_state": {
+      "summary": "Suppress / unsuppress (this configuration) or rename one feature. Deleting is not offered: ask the user.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "--set",
+          "kind": "option",
+          "help": "what to do",
+          "required": true,
+          "choices": [
+            "suppress",
+            "unsuppress",
+            "rename"
+          ]
+        },
+        {
+          "name": "--name",
+          "kind": "option",
+          "help": "the feature's name",
+          "required": true
+        },
+        {
+          "name": "--to",
+          "kind": "option",
+          "help": "new name (rename)"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, feature, suppressed | was, size_before, size_after, rebuild_errors, saved}"
+    },
+    "property": {
+      "summary": "Custom properties (title block, BOM, PDM): without NAME=VALUE list them; with NAME=VALUE ... set them. --config for configuration-specific ones. A value \"SW-Mass@part.SLDPRT\" links to the model.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "assignments",
+          "kind": "list",
+          "pattern": "NAME=VALUE"
+        },
+        {
+          "name": "--config",
+          "kind": "option",
+          "help": "configuration name"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, properties} or {doc, changed[{name, before, after}], saved}"
+    },
+    "material": {
+      "summary": "Apply a SolidWorks material to a part (exact library name, e.g. 'AISI 304', '6061-T6 (SS)', 'ABS') and report the mass before and after.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "name",
+          "kind": "text",
+          "required": true,
+          "help": "material name"
+        },
+        {
+          "name": "--db",
+          "kind": "option",
+          "help": "material database (default 'SOLIDWORKS Materials')"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, material_before, material, mass_kg_before, mass_kg, density_kg_m3, saved}"
+    },
+    "insert_component": {
+      "summary": "Insert a part or sub-assembly into the assembly at a point (mm), optional configuration; it floats until mated (mate) unless --fix.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "file",
+          "kind": "path",
+          "required": true,
+          "help": ".sldprt or .sldasm"
+        },
+        {
+          "name": "--config",
+          "kind": "option",
+          "help": "configuration of the inserted file"
+        },
+        {
+          "name": "--at",
+          "kind": "option",
+          "help": "X,Y,Z in mm (default 0,0,0)"
+        },
+        {
+          "name": "--fix",
+          "kind": "flag",
+          "help": "fix it in place (only a base / skeleton should be fixed)"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, component, file, config, fixed, held, rebuild_errors, saved}"
+    },
+    "mate": {
+      "summary": "Add a mate between two named entities (planes, axes, points: PL_BASE@PART-1, AX_HOLE@PART-2, 'Front Plane' of the assembly). distance (mm) / angle (deg) need --value; --var drives it by a new global variable.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "--type",
+          "kind": "option",
+          "help": "mate type",
+          "required": true,
+          "choices": [
+            "coincident",
+            "concentric",
+            "perpendicular",
+            "parallel",
+            "tangent",
+            "distance",
+            "angle"
+          ]
+        },
+        {
+          "name": "--a",
+          "kind": "option",
+          "help": "first entity",
+          "required": true
+        },
+        {
+          "name": "--b",
+          "kind": "option",
+          "help": "second entity",
+          "required": true
+        },
+        {
+          "name": "--value",
+          "kind": "option",
+          "help": "mm or degrees",
+          "number": true
+        },
+        {
+          "name": "--align",
+          "kind": "option",
+          "help": "alignment",
+          "choices": [
+            "aligned",
+            "anti",
+            "closest"
+          ]
+        },
+        {
+          "name": "--flip",
+          "kind": "flag",
+          "help": "flip the dimension side"
+        },
+        {
+          "name": "--var",
+          "kind": "option",
+          "help": "new global variable driving the value"
+        },
+        {
+          "name": "--name",
+          "kind": "option",
+          "help": "name for the mate"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, mate, type, value, global, mate_errors, rebuild_errors, saved}"
+    },
+    "replace_component": {
+      "summary": "Replace a component's file (one instance, or --all of them); mates re-attached where SolidWorks can; new mate errors listed.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "file",
+          "kind": "path",
+          "required": true,
+          "help": "the new .sldprt / .sldasm"
+        },
+        {
+          "name": "--name",
+          "kind": "option",
+          "help": "component name",
+          "required": true
+        },
+        {
+          "name": "--config",
+          "kind": "option",
+          "help": "configuration of the new file"
+        },
+        {
+          "name": "--all",
+          "kind": "flag",
+          "help": "every instance of that file"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, replaced, old_file, new_file, new_mate_errors, rebuild_errors, saved}"
+    },
+    "make_drawing": {
+      "summary": "Make a drawing of a part or assembly: views, model dimensions (parts), BOM + balloons (assemblies), checked (dangling / off-sheet / BOM counts), saved as MODEL_drw.SLDDRW + PDF. Never replaces an existing drawing without --overwrite.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "model",
+          "kind": "path",
+          "required": true,
+          "help": ".sldprt or .sldasm"
+        },
+        {
+          "name": "--out",
+          "kind": "option",
+          "help": "path without extension (default next to the model: NAME_drw)"
+        },
+        {
+          "name": "--paper",
+          "kind": "option",
+          "help": "A4, A3 (default), A2, A1"
+        },
+        {
+          "name": "--formats",
+          "kind": "option",
+          "help": "exports, comma separated (default pdf; also dxf, dwg, png)"
+        },
+        {
+          "name": "--no-dims",
+          "kind": "flag",
+          "help": "no model dimensions"
+        },
+        {
+          "name": "--no-bom",
+          "kind": "flag",
+          "help": "no BOM"
+        },
+        {
+          "name": "--section",
+          "kind": "flag",
+          "help": "add a section view (parts)"
+        },
+        {
+          "name": "--close",
+          "kind": "flag",
+          "help": "close the drawing after it is saved"
+        },
+        {
+          "name": "--overwrite",
+          "kind": "flag",
+          "help": "replace an existing drawing"
+        }
+      ],
+      "result": "{ok, line, scale, views, dims, dangling, off_sheet, bom_ok, balloons, files, problems}"
+    },
     "snapshot": {
       "summary": "Save a picture (PNG) of a document, for the tab's chat and the agents strip. The document is shown for a moment and the user's active document comes back.",
       "changes_model": false,

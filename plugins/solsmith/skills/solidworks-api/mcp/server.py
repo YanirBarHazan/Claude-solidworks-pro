@@ -32,7 +32,11 @@ from mcp.types import TextContent, ToolAnnotations  # noqa: E402
 TOOL_FOR = {"ping": "solidworks_status", "card": "model_card", "info": "model_info", "set": "set_globals",
             "fillet": "add_fillet", "save": "save_document", "run": "run_script",
             "snapshot": "model_snapshot", "status": "worker_status", "cancel": "cancel_script",
-            "asm_check": "assembly_check"}
+            "asm_check": "assembly_check", "components": "list_components", "mass": "mass_properties",
+            "measure": "measure", "verify": "verify_model", "drawing_check": "drawing_check", "export": "export_file",
+            "rebuild": "rebuild", "component_state": "component_state", "feature_state": "feature_state",
+            "property": "custom_properties", "material": "set_material", "insert_component": "insert_component",
+            "mate": "add_mate", "replace_component": "replace_component", "make_drawing": "make_drawing"}
 
 INSTRUCTIONS = """You drive the user's running SolidWorks as a senior mechanical engineer would.
 Before any design work call engineering_guide("index") once and follow it. The rules that matter most:
@@ -179,6 +183,109 @@ async def run_script(code: str, label: str = "script", timeout_s: float = 600, c
 def assembly_check(interference: bool = False, full: bool = False, doc: str | None = None) -> str:
     return _call("asm_check", (["--interference"] if interference else []) + (["--full"] if full else [])
                  + (["--doc", doc] if doc else []))
+
+
+def _d(doc):
+    return ["--doc", doc] if doc else []
+
+
+def _desc(cmd):
+    return contract.COMMANDS[cmd]["summary"]
+
+
+@server.tool(name="list_components", annotations=READ, description=_desc("components"))
+def list_components(full: bool = False, doc: str | None = None) -> str:
+    return _call("components", (["--full"] if full else []) + _d(doc))
+
+
+@server.tool(name="mass_properties", annotations=READ, description=_desc("mass"))
+def mass_properties(doc: str | None = None) -> str:
+    return _call("mass", _d(doc))
+
+
+@server.tool(name="measure", annotations=READ, description=_desc("measure"))
+def measure(a: str, b: str, doc: str | None = None) -> str:
+    return _call("measure", ["--a", a, "--b", b] + _d(doc))
+
+
+@server.tool(name="verify_model", annotations=READ, description=_desc("verify"))
+def verify_model(expect: dict[str, float] | None = None, tol_percent: float = 1.0, doc: str | None = None) -> str:
+    return _call("verify", [f"{k}={v}" for k, v in (expect or {}).items()] + ["--tol", str(tol_percent)] + _d(doc))
+
+
+@server.tool(name="drawing_check", annotations=READ, description=_desc("drawing_check"))
+def drawing_check(doc: str | None = None) -> str:
+    return _call("drawing_check", _d(doc))
+
+
+@server.tool(name="export_file", annotations=CHANGE, description=_desc("export"))
+def export_file(format: Literal["step", "x_t", "igs", "stl", "3mf", "png", "pdf", "dxf", "dwg"],
+                out: str | None = None, overwrite: bool = False, doc: str | None = None) -> str:
+    return _call("export", [format] + (["--out", out] if out else []) + (["--overwrite"] if overwrite else [])
+                 + _d(doc))
+
+
+@server.tool(name="rebuild", annotations=CHANGE, description=_desc("rebuild"))
+def rebuild(doc: str | None = None) -> str:
+    return _call("rebuild", _d(doc))
+
+
+@server.tool(name="component_state", annotations=CHANGE, description=_desc("component_state"))
+def component_state(action: Literal["suppress", "resolve", "hide", "show", "fix", "float"], name: str,
+                    doc: str | None = None) -> str:
+    return _call("component_state", ["--set", action, "--name", name] + _d(doc))
+
+
+@server.tool(name="feature_state", annotations=CHANGE, description=_desc("feature_state"))
+def feature_state(action: Literal["suppress", "unsuppress", "rename"], name: str, new_name: str | None = None,
+                  doc: str | None = None) -> str:
+    return _call("feature_state", ["--set", action, "--name", name] + (["--to", new_name] if new_name else [])
+                 + _d(doc))
+
+
+@server.tool(name="custom_properties", annotations=CHANGE, description=_desc("property"))
+def custom_properties(set_values: dict[str, str] | None = None, config: str | None = None,
+                      doc: str | None = None) -> str:
+    return _call("property", [f"{k}={v}" for k, v in (set_values or {}).items()]
+                 + (["--config", config] if config else []) + _d(doc))
+
+
+@server.tool(name="set_material", annotations=CHANGE, description=_desc("material"))
+def set_material(name: str, database: str | None = None, doc: str | None = None) -> str:
+    return _call("material", [name] + (["--db", database] if database else []) + _d(doc))
+
+
+@server.tool(name="insert_component", annotations=CHANGE, description=_desc("insert_component"))
+def insert_component(file: str, at_mm: list[float] | None = None, config: str | None = None, fix: bool = False,
+                     doc: str | None = None) -> str:
+    return _call("insert_component", [file] + (["--at", ",".join(str(v) for v in at_mm)] if at_mm else [])
+                 + (["--config", config] if config else []) + (["--fix"] if fix else []) + _d(doc))
+
+
+@server.tool(name="add_mate", annotations=CHANGE, description=_desc("mate"))
+def add_mate(type: Literal["coincident", "concentric", "perpendicular", "parallel", "tangent", "distance", "angle"],
+             a: str, b: str, value: float | None = None, align: Literal["aligned", "anti", "closest"] | None = None,
+             flip: bool = False, var: str | None = None, name: str | None = None, doc: str | None = None) -> str:
+    return _call("mate", ["--type", type, "--a", a, "--b", b] + (["--value", str(value)] if value is not None else [])
+                 + (["--align", align] if align else []) + (["--flip"] if flip else [])
+                 + (["--var", var] if var else []) + (["--name", name] if name else []) + _d(doc))
+
+
+@server.tool(name="replace_component", annotations=CHANGE, description=_desc("replace_component"))
+def replace_component(file: str, name: str, all_instances: bool = False, config: str | None = None,
+                      doc: str | None = None) -> str:
+    return _call("replace_component", [file, "--name", name] + (["--all"] if all_instances else [])
+                 + (["--config", config] if config else []) + _d(doc))
+
+
+@server.tool(name="make_drawing", annotations=CHANGE, description=_desc("make_drawing"))
+def make_drawing(model: str, out: str | None = None, paper: Literal["A4", "A3", "A2", "A1"] = "A3",
+                 formats: list[str] | None = None, dims: bool = True, bom: bool = True, section: bool = False,
+                 close: bool = False, overwrite: bool = False) -> str:
+    return _call("make_drawing", [model] + (["--out", out] if out else []) + ["--paper", paper]
+                 + (["--formats", ",".join(formats)] if formats else []) + ([] if dims else ["--no-dims"])
+                 + ([] if bom else ["--no-bom"]) + (["--section"] if section else []) + (["--close"] if close else [])
+                 + (["--overwrite"] if overwrite else []))
 
 
 @server.tool(name="worker_status", annotations=READ, description=contract.COMMANDS["status"]["summary"])

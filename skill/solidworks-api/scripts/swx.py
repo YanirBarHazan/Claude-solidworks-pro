@@ -8,10 +8,26 @@
     python swx.py snapshot [--doc PATH] [--out X.png] [--view iso|front|top|right]
     python swx.py run my_script.py [--background] [--timeout S]
     python swx.py asm_check [--interference] [--full] [--doc PATH]   how the assembly is held, mate errors
+    python swx.py components [--full]                 components by file / configuration, how each is held
+    python swx.py mass                               mass, volume, centre of gravity; parts without material
+    python swx.py measure --a PART-1 --b PART-2      clearance / distance / angle between named entities
+    python swx.py verify [mass_kg=1.2 x=100 ...] [--tol 1]   rebuild errors, size, mass, loose sketches, expected values
+    python swx.py drawing_check                      dangling / off-sheet dimensions, BOM against the assembly
+    python swx.py export step|x_t|igs|stl|3mf|png|pdf|dxf|dwg [--out PATH] [--overwrite]
+    python swx.py rebuild                            force rebuild, time and errors
+    python swx.py component_state --set suppress|resolve|hide|show|fix|float --name "BOLT*"
+    python swx.py feature_state --set suppress|unsuppress|rename --name F [--to NEW]
+    python swx.py property [NAME=VALUE ...] [--config C]   list or set custom properties
+    python swx.py material "AISI 304" [--db DB]      apply a material, mass before / after
+    python swx.py insert_component FILE [--at X,Y,Z] [--config C] [--fix]
+    python swx.py mate --type coincident|concentric|parallel|perpendicular|tangent|distance|angle --a E1 --b E2 [--value V] [--var G]
+    python swx.py replace_component NEW_FILE --name PART-1 [--all] [--config C]
+    python swx.py make_drawing MODEL [--out BASE] [--paper A3] [--formats pdf,dxf] [--no-dims] [--no-bom] [--section]
     python swx.py status            what runs now, for how long, its last step (answers at once, also while busy)
     python swx.py cancel            stop the running script at its next step; the worker stays up
     python swx.py ping
---doc PATH works on that document without making it the active one (background agents).
+--doc PATH (every command but fillet, run, make_drawing) works on that document without making it the
+active one (background agents).
 A `run` is stopped by `cancel`, by its timeout (default 600 s) or when this client is stopped (Ctrl+C, a killed
 process): the worker notices the closed connection. Its result then says `stopped` and what the script left.
 The commands and their arguments: contracts/worker_commands.json (checked here before sending).
