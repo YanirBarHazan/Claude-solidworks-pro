@@ -54,3 +54,19 @@ def test_plan_of_unknown_line_is_free():
     assert up.plan_of("PRO: not active. ...") == "free"
     assert up.plan_of("PRO: active (company, active)") == "company"
     assert up.plan_of("PRO: active (weird, x)") == "free"
+
+
+def test_post_sends_own_user_agent(monkeypatch):
+    seen = {}
+
+    class R:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake(req, timeout):
+        seen["ua"] = req.get_header("User-agent")
+        return R()
+    monkeypatch.setattr(up.urllib.request, "urlopen", fake)
+    assert up._post({"x": 1}) is True
+    assert seen["ua"].startswith("claude-solidworks/") and "urllib" not in seen["ua"].lower()

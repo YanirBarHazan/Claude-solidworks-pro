@@ -8,7 +8,10 @@ this week, version X, plan Y". Nothing else is sent: no PC name, no user, no ema
 What is sent (POST {SERVER}/v1/ping, 5 s timeout, never blocks or breaks anything):
     {"install_id": "<random UUID made for this only>", "version": "2.8.0", "plan": "free" | "trial" | "pro" | "company"}
 The install id is random (uuid4), kept in ~/.solidworks-api/usage.json; it is not the licence device id and is not
-derived from the PC. Deleting that file makes a new one. The server stores id + ISO week + version + plan, no IP.
+derived from the PC. Deleting that file makes a new one. The server stores id + ISO week + version + plan; the IP
+address is not stored (Cloudflare sees it in transit, as for any request, and the rate limit uses it for a moment).
+The id is pseudonymous: it links one install's weeks to each other, never to a person. Rows older than 24 months
+are deleted.
 
     python usage_ping.py status     what would be sent, and whether it is on
 """
@@ -101,9 +104,14 @@ def maybe_send(pro_line="", settings=None, now=None, post=None):
     return "sent"
 
 
+def user_agent():
+    # Cloudflare refuses the default "Python-urllib/x" agent (error 1010): without our own every ping would fail
+    return f"claude-solidworks/{version()}"
+
+
 def _post(body):
     req = urllib.request.Request(SERVER + "/v1/ping", data=json.dumps(body).encode("utf-8"), method="POST",
-                                 headers={"content-type": "application/json"})
+                                 headers={"content-type": "application/json", "user-agent": user_agent()})
     with urllib.request.urlopen(req, timeout=5) as r:
         return r.status == 200
 
