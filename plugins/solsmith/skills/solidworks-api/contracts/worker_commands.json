@@ -1,0 +1,209 @@
+{
+  "contract": "worker_commands",
+  "version": 3,
+  "about": "The commands of the warm SolidWorks worker (scripts/swpanel_worker.py). One source of truth for the worker's dispatch, the swx.py client, the MCP server (mcp/server.py) and the tab's prompt; tests/test_contracts.py fails when any of them drifts from this file. Units: mm, mm2, mm3. Commands marked control: true are answered at once by the worker's control thread, also while another command runs.",
+  "commands": {
+    "ping": {
+      "summary": "Is the worker up and connected to SolidWorks?",
+      "changes_model": false,
+      "args": [],
+      "result": "{rev}: the SolidWorks revision, e.g. 27.3.0"
+    },
+    "card": {
+      "summary": "Compact summary of the active model: globals, what drives what, components, patterns, named features, size, rebuild errors, and what changed since the last card of this file.",
+      "changes_model": false,
+      "args": [
+        {
+          "name": "--full",
+          "kind": "flag",
+          "help": "no truncation of long lists"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "a document by full path instead of the active one: opened hidden if not open, never made active (background agents)"
+        }
+      ],
+      "result": "text (printed)"
+    },
+    "info": {
+      "summary": "Active document, the user's selection with its geometry (mm, part and assembly coordinates) and the part size.",
+      "changes_model": false,
+      "args": [
+        {
+          "name": "--full",
+          "kind": "flag",
+          "help": "also the raw equations and the feature list"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "a document by full path instead of the active one: opened hidden if not open, never made active (background agents)"
+        }
+      ],
+      "result": "{doc, path, kind, unsaved_changes, config, selection[], size}"
+    },
+    "set": {
+      "summary": "Change global variables in place (as in Tools > Equations), rebuild and measure before / after.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "assignments",
+          "kind": "list",
+          "required": true,
+          "pattern": "NAME=VALUE",
+          "help": "one or more, e.g. WALL=3 HOLE_D=6.6"
+        },
+        {
+          "name": "--selected",
+          "kind": "flag",
+          "help": "in the part / sub-assembly of the selected component"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "a document by full path instead of the active one: opened hidden if not open, never made active (background agents)"
+        }
+      ],
+      "result": "{doc, changed[{name, old, expr, new}], rebuild_errors, size_before, size_after, top_errors, saved}"
+    },
+    "fillet": {
+      "summary": "Fillet edges; the radius is driven by a new global variable so it can be edited later.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "radius",
+          "kind": "number",
+          "required": true,
+          "help": "mm"
+        },
+        {
+          "name": "--edges",
+          "kind": "option",
+          "choices": [
+            "selected",
+            "x",
+            "y",
+            "z"
+          ],
+          "default": "selected",
+          "help": "the selected edges, or every straight edge parallel to an axis"
+        },
+        {
+          "name": "--name",
+          "kind": "option",
+          "help": "feature name (default FILLET<n>)"
+        },
+        {
+          "name": "--var",
+          "kind": "option",
+          "help": "global variable for the radius (default <name>_R)"
+        }
+      ],
+      "result": "{feature, edges, radius_mm, global, dimension, rebuild_errors, size_before, size_after, saved}"
+    },
+    "save": {
+      "summary": "Save the active document (silent). A document that was never saved needs a script with save_as.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "a document by full path instead of the active one: opened hidden if not open, never made active (background agents)"
+        }
+      ],
+      "result": "{doc, saved, path, result}"
+    },
+    "run": {
+      "summary": "Run a Python script in the warm worker. Names ready in the script: sw, doc, c (sw_common), swcad, PartBuilder, T, and step(text, i, n) to report progress between steps. It can be stopped (cancel, a timeout, or the caller going away): the script stops at its next step, an open sketch is closed and the worker stays up.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "script",
+          "kind": "path",
+          "required": true,
+          "help": "path to a .py file"
+        },
+        {
+          "name": "--background",
+          "kind": "flag",
+          "help": "documents the script creates stay hidden and never become the active one (background agents)"
+        },
+        {
+          "name": "--timeout",
+          "kind": "option",
+          "help": "seconds; the script is stopped after this long (default 600, 0 = none)",
+          "number": true
+        }
+      ],
+      "result": "what the script printed",
+      "cancellable": true
+    },
+    "asm_check": {
+      "summary": "Health check of an assembly, read-only: how every (sub-)assembly is held - fixed / mated / floating components (only the skeleton may be fixed, none may float) - mate errors, and with --interference every interfering pair with its volume. Judge the overlaps against the designed ones yourself.",
+      "changes_model": false,
+      "cancellable": true,
+      "args": [
+        {
+          "name": "--interference",
+          "kind": "flag",
+          "help": "also run interference detection (minutes on a big assembly)"
+        },
+        {
+          "name": "--full",
+          "kind": "flag",
+          "help": "every name and pair, not the first 10 / 30"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "an assembly by full path instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, held_ok, assemblies[{name, ok, fixed, mated, floating, why}], mate_errors[], interference}"
+    },
+    "snapshot": {
+      "summary": "Save a picture (PNG) of a document, for the tab's chat and the agents strip. The document is shown for a moment and the user's active document comes back.",
+      "changes_model": false,
+      "args": [
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path; default the active document"
+        },
+        {
+          "name": "--out",
+          "kind": "option",
+          "help": "PNG path; default next to the document"
+        },
+        {
+          "name": "--view",
+          "kind": "option",
+          "choices": [
+            "iso",
+            "front",
+            "top",
+            "right"
+          ],
+          "default": "iso",
+          "help": "view orientation"
+        }
+      ],
+      "result": "{doc, png}"
+    },
+    "status": {
+      "summary": "What the worker is doing now: the command, how long it has run, its last step (progress); when idle, how the last command ended.",
+      "changes_model": false,
+      "control": true,
+      "args": [],
+      "result": "{busy, cmd, s, step, of, stop, last}"
+    },
+    "cancel": {
+      "summary": "Stop the running script at its next step; the worker stays up with its warm connection. Features already built stay in the model and are listed in the script's result.",
+      "changes_model": false,
+      "control": true,
+      "args": [],
+      "result": "{cancelled, reason, running}"
+    }
+  }
+}

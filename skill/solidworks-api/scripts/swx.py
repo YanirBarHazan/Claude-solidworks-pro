@@ -6,10 +6,16 @@
     python swx.py fillet 2 [--edges selected|x|y|z] [--name N] [--var V]
     python swx.py save [--doc PATH]
     python swx.py snapshot [--doc PATH] [--out X.png] [--view iso|front|top|right]
-    python swx.py run my_script.py [--background]
+    python swx.py run my_script.py [--background] [--timeout S]
+    python swx.py asm_check [--interference] [--full] [--doc PATH]   how the assembly is held, mate errors
+    python swx.py status            what runs now, for how long, its last step (answers at once, also while busy)
+    python swx.py cancel            stop the running script at its next step; the worker stays up
     python swx.py ping
 --doc PATH works on that document without making it the active one (background agents).
+A `run` is stopped by `cancel`, by its timeout (default 600 s) or when this client is stopped (Ctrl+C, a killed
+process): the worker notices the closed connection. Its result then says `stopped` and what the script left.
 The commands and their arguments: contracts/worker_commands.json (checked here before sending).
+SWX_PRIORITY=low (set by the tab for its background agents): the worker serves the user's waiting commands first.
 Prints JSON; exit code 1 when the command failed.
 """
 import json
@@ -21,11 +27,32 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import contract  # noqa: E402
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import contract  # noqa: E402
-
 PANEL = os.path.join(os.path.expanduser("~"), ".solidworks-api", "swpanel")
 BUSY_WAIT = 90          # seconds a busy worker may keep a caller waiting before it counts as not running
+START_WAIT = 60         # a cold worker connects to SolidWorks and loads the type library: often more than 25 s
+
+
+def pid_alive(pid):
+    """False only when the process is surely gone (worker.json left behind by a stopped worker): then a refused
+    connection is not a busy worker, and waiting BUSY_WAIT for it only delays starting a new one."""
+    if not pid:
+        return True
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+    import ctypes
+    k = ctypes.windll.kernel32
+    h = k.OpenProcess(0x1000, False, int(pid))          # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    try:
+        code = ctypes.c_ulong()
+        return not (k.GetExitCodeProcess(h, ctypes.byref(code)) and code.value != 259)   # 259 = STILL_ACTIVE
+    finally:
+        k.CloseHandle(h)
 
 
 def connect(port, wait=BUSY_WAIT):
@@ -63,18 +90,30 @@ def call(cmd, args):
                 break
             time.sleep(0.2)
     if w is None:
-        return {"ok": False, "result": "worker not running: the Claude tab starts it (or run swpanel_worker.py)"}
-    s = connect(w.get("port"))
+        return {"ok": False, "result": "worker not running: " + _no_worker_hint()}
+    s = connect(w.get("port"), BUSY_WAIT if pid_alive(w.get("pid")) else 0)
     if s is None:
-        return {"ok": False, "result": "worker not running: the Claude tab starts it (or run swpanel_worker.py)"}
+        return {"ok": False, "result": "worker not running: " + _no_worker_hint()}
     with s:
         s.settimeout(None)
         if cmd == "run":                 # the worker runs in another folder: send the script's full path
-            args = [a if a.startswith("--") else os.path.abspath(a) for a in args]
+            args = list(args)
+            i = 0
+            while i < len(args):
+                if args[i] == "--timeout":
+                    i += 2
+                elif args[i].startswith("--"):
+                    i += 1
+                else:
+                    args[i] = os.path.abspath(args[i])
+                    break
         if "--doc" in args[:-1]:
             i = args.index("--doc")
             args = args[:i + 1] + [os.path.abspath(args[i + 1])] + args[i + 2:]
-        s.sendall((json.dumps({"token": w["token"], "cmd": cmd, "args": args}) + "\n").encode("utf-8"))
+        req = {"token": w["token"], "cmd": cmd, "args": args}
+        if os.environ.get("SWX_PRIORITY") == "low":     # background agents: the user's own requests go first
+            req["prio"] = 1
+        s.sendall((json.dumps(req) + "\n").encode("utf-8"))
         data = b""
         while not data.endswith(b"\n"):
             chunk = s.recv(65536)
@@ -84,10 +123,45 @@ def call(cmd, args):
     return json.loads(data.decode("utf-8"))
 
 
-def ensure_worker(timeout=25):
-    """Start the warm worker when none answers (the Claude tab normally starts it). -> True when it answers."""
+def _no_worker_hint():
+    st = sw_state()
+    return SW_HINT[st] if st in SW_HINT else "the Claude tab starts it (or run swpanel_worker.py)"
+
+
+def sw_state():
+    """Is there a SolidWorks to talk to? -> "ok" | "not running" | "unreachable".
+    "unreachable": SLDWORKS.exe runs but is not registered for automation - seen after a crash in a script or a
+    dropped connection (2026-12-08: the window stays open, every client fails with 'Operation unavailable').
+    Only a restart of SolidWorks fixes it; waiting does not."""
+    try:
+        import pythoncom
+        pythoncom.GetActiveObject("SldWorks.Application")
+        return "ok"
+    except ImportError:
+        return "ok"                     # no pywin32 here: let the worker find out
+    except Exception:
+        pass
+    import subprocess
+    try:
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq SLDWORKS.exe", "/NH"], capture_output=True,
+                             text=True, timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except Exception:
+        return "not running"
+    return "unreachable" if "sldworks.exe" in out.lower() else "not running"
+
+
+SW_HINT = {"not running": "SolidWorks is not open: open it first",
+           "unreachable": "SolidWorks is open but does not accept connections (it lost its automation link, "
+                          "usually after a crash): save your work, close SolidWorks and open it again"}
+
+
+def ensure_worker(timeout=START_WAIT):
+    """Start the warm worker when none answers (the Claude tab normally starts it). -> True when it answers.
+    Returns at once (False) when there is no SolidWorks it could connect to: see sw_state() / why_no_worker()."""
     if call("ping", []).get("ok"):
         return True
+    if sw_state() != "ok":
+        return False
     import subprocess
     import time
     here = os.path.dirname(os.path.abspath(__file__))
@@ -101,6 +175,11 @@ def ensure_worker(timeout=25):
         if call("ping", []).get("ok"):
             return True
     return False
+
+
+def why_no_worker():
+    """One line for the user when the worker does not answer."""
+    return SW_HINT.get(sw_state(), "the worker did not start: see ~/.solidworks-api/swpanel/taskpane.log")
 
 
 if __name__ == "__main__":

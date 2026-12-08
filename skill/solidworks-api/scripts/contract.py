@@ -39,6 +39,11 @@ def check(cmd, args):
             ch = options[a].get("choices")
             if ch and args[i + 1] not in ch:
                 raise ContractError(f"{cmd}: {a} must be one of {ch}, not {args[i + 1]!r}")
+            if options[a].get("number"):
+                try:
+                    float(args[i + 1])
+                except ValueError:
+                    raise ContractError(f"{cmd}: {a} must be a number, not {args[i + 1]!r}") from None
             i += 2
         elif a.startswith("--"):
             raise ContractError(f"{cmd}: unknown option {a}")

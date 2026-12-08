@@ -1,0 +1,25 @@
+{
+  "name": "solsmith",
+  "displayName": "SolSmith",
+  "version": "2.7.0",
+  "description": "Mechanical design in SolidWorks from plain words: Claude builds parametric parts, assemblies and drawings in the SolidWorks running on your Windows PC, checks every dimension with numbers, and changes models in place. Works with SolidWorks 2019 and later.",
+  "author": {
+    "name": "Yanir Bar Hazan",
+    "url": "https://www.linkedin.com/in/yanir-hazan"
+  },
+  "homepage": "https://github.com/YanirBarHazan/Claude-solidworks-pro/tree/main/plugins/solsmith",
+  "repository": "https://github.com/YanirBarHazan/Claude-solidworks-pro",
+  "license": "PolyForm-Shield-1.0.0",
+  "keywords": [
+    "cad",
+    "mechanical-engineering",
+    "solidworks",
+    "parametric",
+    "drawings",
+    "3d-printing"
+  ],
+  "supportUrl": "https://github.com/YanirBarHazan/Claude-solidworks-pro/issues",
+  "documentationUrl": "https://github.com/YanirBarHazan/Claude-solidworks-pro/blob/main/plugins/solsmith/README.md",
+  "privacyPolicyUrl": "https://github.com/YanirBarHazan/Claude-solidworks-pro/blob/main/plugins/solsmith/PRIVACY.md",
+  "icon": "./.claude-plugin/icon.png"
+}

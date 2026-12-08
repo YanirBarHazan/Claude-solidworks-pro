@@ -1,0 +1,17 @@
+{
+  "name": "solsmith",
+  "owner": {
+    "name": "Yanir Bar Hazan",
+    "url": "https://www.linkedin.com/in/yanir-hazan"
+  },
+  "metadata": {
+    "description": "SolSmith: mechanical design in SolidWorks with Claude."
+  },
+  "plugins": [
+    {
+      "name": "solsmith",
+      "source": "./plugins/solsmith",
+      "description": "Mechanical design in SolidWorks from plain words: parametric parts, assemblies and drawings, verified with numbers."
+    }
+  ]
+}

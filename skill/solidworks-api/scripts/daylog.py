@@ -116,13 +116,26 @@ def asm_stats(doc, T):
     return r
 
 
+ASM_TTL = 60          # warm worker: an assembly's stats are counted again at most once a minute (they took ~1 s a command)
+_ASM_CACHE = {}       # title -> (time, stats)
+
+
+def _asm_stats_cached(d, T, title):
+    hit = _ASM_CACHE.get(title)
+    if _S.get("worker") and hit and time.time() - hit[0] < ASM_TTL:
+        return hit[1]
+    st = asm_stats(d, T)
+    _ASM_CACHE[title] = (time.time(), st)
+    return st
+
+
 def begin(sw, T, name=None, args=None, once=True):
     """Start recording one run. once=True (scripts): only the first call per process counts."""
     if not ON or (once and _S["started"]):
         return
     _S.update(started=True, done=False, opened=[], error=None, t0=time.time(),
               name=name or os.path.basename(sys.argv[0] or "python"),
-              args=args if args is not None else sys.argv[1:], cwd=os.getcwd())
+              args=args if args is not None else sys.argv[1:], cwd=os.getcwd(), worker=not once)
     try:
         _S["before"] = visible_docs(sw, T)
     except Exception:
@@ -137,8 +150,9 @@ def begin(sw, T, name=None, args=None, once=True):
         atexit.register(end, sw, T)
 
 
-def end(sw, T, ok=None, error=None):
-    """Write the run's line. Called by atexit for scripts, by the worker after each command."""
+def end(sw, T, ok=None, error=None, assemblies=True):
+    """Write the run's line. Called by atexit for scripts, by the worker after each command. assemblies=False:
+    leave out how the open assemblies are held (the worker after a stop: the user is waiting, ~3 s on a live run)."""
     if not ON or _S["done"] or not _S["started"]:
         return
     _S["done"] = True
@@ -154,12 +168,12 @@ def end(sw, T, ok=None, error=None):
         rec["closed"] = sorted(set(before) - set(after))[:30]
         active = sw.ActiveDoc
         active = T(active, "IModelDoc2").GetTitle() if active is not None else None
-        asms = sorted((t for t, (k, _) in after.items() if k == 2), key=lambda t: t != active)[:MAX_ASM]
+        asms = sorted((t for t, (k, _) in after.items() if k == 2), key=lambda t: t != active)[:MAX_ASM if assemblies else 0]
         rec["assemblies"] = []
         for t in asms:
             try:
                 d = T(sw.GetOpenDocumentByName(after[t][1] or t), "IModelDoc2")
-                rec["assemblies"].append(asm_stats(d, T))
+                rec["assemblies"].append(_asm_stats_cached(d, T, t))
             except Exception as e:
                 rec["assemblies"].append({"name": t, "skipped": str(e)[:80]})
     except Exception as e:

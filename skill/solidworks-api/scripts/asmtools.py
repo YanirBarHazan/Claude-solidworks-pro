@@ -5,6 +5,11 @@ import os
 import pythoncom
 from win32com.client import VARIANT
 
+try:                    # progress + stop points in the warm worker (swctl.py); absent in an old project copy
+    from swctl import step as _step
+except ImportError:
+    def _step(*a, **k):
+        pass
 from sw_common import new_doc, save_as, T, swconst, OUT
 
 C = swconst.constants
@@ -55,6 +60,7 @@ def check_interference(asm, expected):
     """expected: {frozenset(names): approx volume mm3 or None (any)}. Returns list of problems."""
     problems = []
     found = {}
+    _step("interference check")
     for names, vol in interferences(asm):         # one pair can touch in several places: sum them
         found[names] = found.get(names, 0.0) + vol
     found = list(found.items())
@@ -114,7 +120,8 @@ def place_many(sw, items, path, batch=100, new_doc_fn=None):
     try:
         sw.DocumentVisible(False, C.swDocPART)
         sw.DocumentVisible(False, C.swDocASSEMBLY)
-        for f in files:
+        for k, f in enumerate(files, 1):
+            _step(f"open {os.path.basename(f)}", k, len(files))
             kind = C.swDocASSEMBLY if f.lower().endswith(".sldasm") else C.swDocPART
             if sw.OpenDoc6(f, kind, C.swOpenDocOptions_Silent, "", 0, 0)[0] is None:
                 raise RuntimeError(f"cannot open {f}")
@@ -128,6 +135,7 @@ def place_many(sw, items, path, batch=100, new_doc_fn=None):
     comps = []
     for s in range(0, len(items), batch):
         chunk = items[s:s + batch]
+        _step(f"place components {s + 1}-{s + len(chunk)}", s + len(chunk), len(items))
         xf = []
         for it in chunk:
             xf += [v for a in it[1] for v in a] + [v * MM for v in it[2]] + [1.0, 0.0, 0.0, 0.0]
@@ -355,12 +363,12 @@ def held_stats(doc):
     return r
 
 
-def check_held(doc, fixed_ok=None, recursive=True, log=True):
+def check_held(doc, fixed_ok=None, recursive=True, log=True, raise_on_fail=True):
     """Rule 3 gate: in every assembly (and every sub-assembly file, once) at most ONE component is Fixed (the skeleton
     / base) and none floats (no Fix, no mates). Raises RuntimeError on a violation, so a build cannot report success.
     fixed_ok="<reason>": the user approved computed-transform placement (assemblies.md table, e.g. 700+ repeats on
     2019) - fixed components then pass, the reason is logged and must be told to the user. Floating never passes.
-    Returns one dict per assembly checked."""
+    Returns one dict per assembly checked. raise_on_fail=False: no raise, each failing dict has "why" (a report)."""
     out, todo, seen, bad = [], [doc], set(), []
     while todo:
         d = todo.pop(0)
@@ -381,6 +389,7 @@ def check_held(doc, fixed_ok=None, recursive=True, log=True):
             if r["floating"]:
                 why.append(f"{len(r['floating'])} floating ({', '.join(r['floating'][:5])}) - no Fix and no mates")
             bad.append(f"{r['name']}: " + "; ".join(why))
+            r["why"] = "; ".join(why)
         if recursive:
             todo += r["subs"]
         r["subs"] = len(r["subs"])
@@ -397,7 +406,7 @@ def check_held(doc, fixed_ok=None, recursive=True, log=True):
                 reviewlog.record("assembly", r["name"], [("held by mates (rule 3)", r["ok"], detail)])
         except Exception:
             pass
-    if bad:
+    if bad and raise_on_fail:
         raise RuntimeError("HOLD FAIL " + " | ".join(bad))
     return out
 
@@ -407,7 +416,8 @@ def settle_distance_mates(doc, items, tol=0.01, passes=4):
     Flip the mates of every component that is not at its computed position, repeat until all are (one flip
     re-solves the assembly and can move another component). Returns the names flipped; raises if not settled."""
     flipped = []
-    for _ in range(passes):
+    for k in range(passes):
+        _step("settle distance mates", k + 1, passes)
         wrong = [it for it in items if transform_error(it[0], it[1], it[2])[0] > tol]
         if not wrong:
             return flipped
