@@ -1,6 +1,6 @@
 # SolSmith privacy policy
 
-Last updated: 8 December 2026. Contact: https://github.com/YanirBarHazan/Claude-solidworks-pro/issues
+Last updated: 8 December 2026. Contact: https://github.com/YanirBarHazan/solsmith/issues
 
 **Short version: the free SolSmith plugin collects nothing and sends nothing.** Everything it does runs on your
 own PC, between the Claude app and SolidWorks.

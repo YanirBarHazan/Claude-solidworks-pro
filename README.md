@@ -82,7 +82,7 @@ SolidWorks' API is huge and full of traps. The skill packages every trap that br
 
 1. Press **Windows key + R**, paste this line, press **Enter**:
    ```
-   powershell -ExecutionPolicy Bypass -NoExit -c "irm https://raw.githubusercontent.com/YanirBarHazan/Claude-solidworks-pro/main/install.ps1 | iex"
+   powershell -ExecutionPolicy Bypass -NoExit -c "irm https://raw.githubusercontent.com/YanirBarHazan/solsmith/main/install.ps1 | iex"
    ```
    *Or:* **Code → Download ZIP** on this page, extract it, double-click **`install.cmd`**.
    On a work computer, read [Permissions and what it changes on your PC](#permissions-and-what-it-changes-on-your-pc) first: it has a line that installs a fixed, reviewed version.
@@ -135,10 +135,10 @@ the tab and removes the sign-in shortcut), then delete the two folders above.
 install exactly the version you (or your IT) reviewed, pin a release:
 
 ```
-powershell -ExecutionPolicy Bypass -NoExit -c "$env:SW_INSTALL_REF='v2.7.0'; irm https://raw.githubusercontent.com/YanirBarHazan/Claude-solidworks-pro/v2.7.0/install.ps1 | iex"
+powershell -ExecutionPolicy Bypass -NoExit -c "$env:SW_INSTALL_REF='v2.7.0'; irm https://raw.githubusercontent.com/YanirBarHazan/solsmith/v2.7.0/install.ps1 | iex"
 ```
 
-Or download `install.ps1` from the [releases page](https://github.com/YanirBarHazan/Claude-solidworks-pro/releases),
+Or download `install.ps1` from the [releases page](https://github.com/YanirBarHazan/solsmith/releases),
 read it, and run `powershell -ExecutionPolicy Bypass -File install.ps1 -Ref v2.7.0`. `-Ref` takes a release tag,
 a branch or a commit.
 

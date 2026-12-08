@@ -7,8 +7,8 @@
     "name": "Yanir Bar Hazan",
     "url": "https://www.linkedin.com/in/yanir-hazan"
   },
-  "homepage": "https://github.com/YanirBarHazan/Claude-solidworks-pro/tree/main/plugins/solsmith",
-  "repository": "https://github.com/YanirBarHazan/Claude-solidworks-pro",
+  "homepage": "https://github.com/YanirBarHazan/solsmith/tree/main/plugins/solsmith",
+  "repository": "https://github.com/YanirBarHazan/solsmith",
   "license": "PolyForm-Shield-1.0.0",
   "keywords": [
     "cad",
@@ -18,8 +18,8 @@
     "drawings",
     "3d-printing"
   ],
-  "supportUrl": "https://github.com/YanirBarHazan/Claude-solidworks-pro/issues",
-  "documentationUrl": "https://github.com/YanirBarHazan/Claude-solidworks-pro/blob/main/plugins/solsmith/README.md",
-  "privacyPolicyUrl": "https://github.com/YanirBarHazan/Claude-solidworks-pro/blob/main/plugins/solsmith/PRIVACY.md",
+  "supportUrl": "https://github.com/YanirBarHazan/solsmith/issues",
+  "documentationUrl": "https://github.com/YanirBarHazan/solsmith/blob/main/plugins/solsmith/README.md",
+  "privacyPolicyUrl": "https://github.com/YanirBarHazan/solsmith/blob/main/plugins/solsmith/PRIVACY.md",
   "icon": "./.claude-plugin/icon.png"
 }

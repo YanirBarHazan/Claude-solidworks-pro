@@ -31,7 +31,7 @@ import uuid
 from pathlib import Path
 
 SERVER = os.environ.get("SWPRO_URL", "https://swpro.yanirbh3.workers.dev").rstrip("/")
-PLANS_URL = "https://github.com/YanirBarHazan/claude-solidworks-pro/blob/main/PLANS.md"
+PLANS_URL = "https://github.com/YanirBarHazan/solsmith/blob/main/PLANS.md"
 PAY_URL = f"{SERVER}/pay"            # the server redirects to the current payment page (Grow)
 SKILL_DIR = Path(__file__).resolve().parent.parent
 PRO_DIR = SKILL_DIR / "pro"          # Pro bundle, downloaded for an active subscription only

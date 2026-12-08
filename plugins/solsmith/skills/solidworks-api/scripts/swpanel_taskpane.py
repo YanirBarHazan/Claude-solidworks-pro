@@ -108,7 +108,7 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "agent_failed": "{name} נכשל",
         "agents_report": "כל הסוכנים סיימו - Claude בודק ומאחד.",
         "agents_max": "סוכנים במקביל: {n}",
-        "agents_pro": "בגרסה החינמית עד 3 סוכנים במקביל. ב-Pro עד 8: github.com/YanirBarHazan/claude-solidworks-pro/blob/main/PLANS.md",
+        "agents_pro": "בגרסה החינמית עד 3 סוכנים במקביל. ב-Pro עד 8: github.com/YanirBarHazan/solsmith/blob/main/PLANS.md",
     },
     "en": {
         "hello": "Hi. Select something in SolidWorks and tell me what to do.",
@@ -176,7 +176,7 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "agent_failed": "{name} failed",
         "agents_report": "All agents have finished - Claude checks and brings it together.",
         "agents_max": "Agents at a time: {n}",
-        "agents_pro": "The free version runs up to 3 agents at a time. Pro runs up to 8: github.com/YanirBarHazan/claude-solidworks-pro/blob/main/PLANS.md",
+        "agents_pro": "The free version runs up to 3 agents at a time. Pro runs up to 8: github.com/YanirBarHazan/solsmith/blob/main/PLANS.md",
     },
 }
 LANGS = tuple(TXT)
