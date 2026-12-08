@@ -470,11 +470,15 @@ class Worker:
         out["mate_errors"] = [{"mate": n, "error": c, "warning": w} for n, c, w in asmtools.mate_errors(doc)]
         if "--interference" in rest:
             pairs = {}
+            was_clean = not doc.GetSaveFlag()
             for names, vol in asmtools.interferences(T(doc, "IAssemblyDoc")):
                 pairs[names] = pairs.get(names, 0.0) + vol      # one pair can touch in several places
             rows = sorted(({"components": sorted(n), "mm3": round(v, 3)} for n, v in pairs.items()),
                           key=lambda r: -r["mm3"])
             out["interference"] = {"pairs": len(rows), "rows": rows if full else rows[:30]}
+            if was_clean and doc.GetSaveFlag():     # live 2026-12-08 (SW 2025): the manager's Done() sets the flag
+                out["note"] = ("SolidWorks now marks the assembly as changed (its interference tool does that); "
+                               "nothing in it changed - closing without saving is safe")
         else:
             out["interference"] = "not checked: add --interference (can take minutes on a big assembly)"
         return out

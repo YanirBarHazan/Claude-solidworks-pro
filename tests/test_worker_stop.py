@@ -307,6 +307,11 @@ def test_the_users_commands_go_before_background_agents(worker, monkeypatch):
 
 # ---------------------------------------------------------------- asm_check (read-only assembly health)
 class FakeAsm:
+    dirty = False           # SolidWorks sets the save flag when the interference tool is done
+
+    def GetSaveFlag(self):
+        return self.dirty
+
     def GetType(self):
         return 2
 
@@ -321,8 +326,8 @@ def test_asm_check_reports_hold_mates_and_interference(worker, monkeypatch):
              "floating": [], "subs": 1, "why": "14 components Fixed"},
             {"name": "SUB.SLDASM", "ok": True, "fixed": ["SKEL-1"], "mated": 8, "floating": [], "subs": 0}],
         mate_errors=lambda doc: [("Distance7", 0, True)],
-        interferences=lambda asm: [(frozenset({"PIN", "HINGE"}), 2.0), (frozenset({"PIN", "HINGE"}), 1.5),
-                                   (frozenset({"LEG", "WHEEL"}), 40.0)])
+        interferences=lambda asm: setattr(asm, "dirty", True) or [
+            (frozenset({"PIN", "HINGE"}), 2.0), (frozenset({"PIN", "HINGE"}), 1.5), (frozenset({"LEG", "WHEEL"}), 40.0)])
     monkeypatch.setitem(sys.modules, "asmtools", fake)
     monkeypatch.setattr(worker.mod, "T", lambda o, iface: o)
     worker.w.sw.ActiveDoc = FakeAsm()
@@ -334,6 +339,7 @@ def test_asm_check_reports_hold_mates_and_interference(worker, monkeypatch):
     r = worker.swx.call("asm_check", ["--interference", "--full"])["result"]
     assert r["interference"] == {"pairs": 2, "rows": [{"components": ["LEG", "WHEEL"], "mm3": 40.0},
                                                       {"components": ["HINGE", "PIN"], "mm3": 3.5}]}
+    assert "closing without saving is safe" in r["note"]
     assert len(r["assemblies"][0]["fixed_names"]) == 14
 
 
