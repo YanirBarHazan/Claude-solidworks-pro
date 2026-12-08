@@ -639,7 +639,7 @@ class Worker:
 
     def mark(self):
         """What exists before a script runs: open documents and the active document's top-level features."""
-        m = {"docs": set(), "active": None, "features": set()}
+        m = {"docs": set(), "active": None, "features": set(), "count": None}
         try:
             for d in self.open_docs():
                 m["docs"].add(d.GetTitle())
@@ -647,10 +647,36 @@ class Worker:
             if doc is not None:
                 doc = T(doc, "IModelDoc2")
                 m["active"] = doc.GetTitle()
-                m["features"] = {f["name"] for f in self.features(doc, 100000)}
+                # the feature count only: walking every feature of the user's assembly cost ~0.6 s on every run
+                # (live 2026-12-08); new features are appended, so stopped() reads just the new ones from the end
+                m["count"] = self._feature_count(doc)
+                if m["count"] is None:
+                    m["features"] = {f["name"] for f in self.features(doc, 100000)}
         except Exception:       # best effort: the report is less precise, the script still runs
             pass
         return m
+
+    @staticmethod
+    def _feature_count(doc):
+        try:
+            n = doc.GetFeatureCount()
+            return int(n) if n is not None else None
+        except Exception:
+            return None
+
+    def _new_features(self, doc, before):
+        """Features added since mark(): from the end of the tree when the count was taken, else by name."""
+        n0, n1 = before.get("count"), self._feature_count(doc)
+        if n0 is not None and n1 is not None:
+            if n1 <= n0:
+                return []
+            out = []
+            for i in range(n1 - n0):
+                f = doc.FeatureByPositionReverse(i)
+                if f is not None:
+                    out.append(T(f, "IFeature").Name)
+            return out[::-1]
+        return [f["name"] for f in self.features(doc, 100000) if f["name"] not in before["features"]]
 
     def stopped(self):
         """Leave SolidWorks usable after a script was stopped mid-way, and say what it left behind. Nothing is
@@ -675,8 +701,7 @@ class Worker:
             if doc is not None:
                 doc = T(doc, "IModelDoc2")
                 if doc.GetTitle() == before["active"]:
-                    rep["new_features"] = [f["name"] for f in self.features(doc, 100000)
-                                           if f["name"] not in before["features"]]
+                    rep["new_features"] = self._new_features(doc, before)
                     if rep["new_features"]:           # the script built in the user's document
                         rep["rebuild_errors"] += [[doc.GetTitle()] + e for e in self.errors(doc)]
         except Exception as e:
@@ -752,40 +777,47 @@ def reader(conn, token, jobs):
 
 
 def execute(w, cmd, args):
-    """Run one command on the main thread. -> (ok, result, printed)."""
-    buf = io.StringIO()
+    """Run one command on the main thread. -> (ok, result, printed).
+    CommandInProgress: out-of-process calls 0.15 ms instead of ~15 ms (version note 45). It stays on until the
+    command's report is written too - the stop report and the day log used to run after it was reset and took
+    ~9 s after a stop and ~1 s after every run with an assembly open (live 2026-12-08). Always reset at the end, or
+    the user's SolidWorks stays in "command" mode."""
     if cmd == "ping":
         global REV
         REV = w.sw.RevisionNumber()
         return True, {"rev": REV}, ""
+    try:
+        w.sw.CommandInProgress = True
+        return _execute(w, cmd, args)
+    finally:
+        try:
+            w.sw.CommandInProgress = False
+        except Exception:
+            pass
+
+
+def _execute(w, cmd, args):
+    buf = io.StringIO()
     cancellable = bool(contract.COMMANDS[cmd].get("cancellable"))
     timeout = Worker.run_timeout(args) if cmd == "run" else None
-    # CommandInProgress: out-of-process calls 0.15 ms instead of ~15 ms on 2019 (version note 45);
-    # always reset, or the user's SolidWorks stays in "command" mode
     logged = cmd in LOGGED
     try:
         try:
             w._before = None
             CTL.begin(cmd, args, cancellable=cancellable, timeout=timeout)
-            w.sw.CommandInProgress = True
             if logged:
                 daylog.begin(w.sw, T, name=f"swx {cmd}", args=args, once=False)
             with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
                 res = getattr(w, cmd)(args)
         finally:
             CTL.end()                    # disarm first: a stop can no longer land below
-            w.sw.CommandInProgress = False
     except swctl.Cancelled as e:
         CTL.end()                        # again, in case the stop landed inside the first end()
         # an injected stop carries no message (only its class can be sent): the reason is in the control state
         reason = (CTL.last or {}).get("stop") or str(e) or "user"
-        try:
-            w.sw.CommandInProgress = False
-        except Exception:
-            pass
         left = w.stopped()
         if logged:
-            daylog.end(w.sw, T, ok=False, error=f"stopped: {reason}")
+            daylog.end(w.sw, T, ok=False, error=f"stopped: {reason}", assemblies=False)
         last = CTL.last or {}
         res = {"stopped": reason, "after_s": last.get("s"), "last_step": last.get("step"), **left}
         if reason == "timeout":
@@ -800,7 +832,12 @@ def execute(w, cmd, args):
             daylog.end(w.sw, T, ok=False, error=f"{type(e).__name__}: {e}"[:300])
         if cmd == "run":       # the script's own line, the library frame, a matching pitfall - not a raw traceback
             return False, scriptcheck.explain(e, Worker.script_path(args)), buf.getvalue()
-        raise
+        # the other commands raise with a message meant for the user (an unknown global, no active document, a part
+        # where an assembly is needed): that message, not a traceback through the worker (live 2026-12-08)
+        msg = e.args[0] if isinstance(e, KeyError) and e.args else str(e)
+        tb = traceback.extract_tb(e.__traceback__)
+        return False, {"error": f"{type(e).__name__}: {msg}"[:1500],
+                       "at": f"{os.path.basename(tb[-1].filename)}:{tb[-1].lineno}" if tb else None}, buf.getvalue()
     if logged:
         daylog.end(w.sw, T, ok=True)
     return True, res, buf.getvalue()
