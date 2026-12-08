@@ -99,14 +99,15 @@ Using Claude Code outside SolidWorks works too: the skill is in `%USERPROFILE%\.
 
 ## Permissions and what it changes on your PC
 
-Read this before installing on a work computer.
+Read this before installing on a work computer. For IT and security reviews: [docs/security](docs/security/README.md)
+(what leaves the PC, controls, a company policy file, verified installs, questionnaire answers).
 
 **What Claude may do in the tab without asking.** The Claude tab runs Claude Code in the background with these
 permissions, so it does not stop for a click on every step:
 
 - read, write and edit files (`Read`, `Write`, `Edit`, `Glob`, `Grep`) in the save folder you chose and in the
   tab's own working folder;
-- run `python` / `py`, plus `ls`, `dir`, `mkdir`, `copy`, `cp` and `tasklist`.
+- run `python` / `py`, plus `ls`, `dir`, `mkdir` and `tasklist` (no PowerShell).
 
 Running Python is the one that matters: Python can do anything your Windows user can do. In practice, **Claude in
 the tab can run any code on this PC without asking you first.** That is what lets it build and measure in
