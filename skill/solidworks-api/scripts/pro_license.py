@@ -260,6 +260,14 @@ def max_agents_limit() -> int:
         return FREE_MAX_AGENTS
 
 
+def _bundle_damaged() -> bool:
+    """A bundle written before the newline fix (CR CR LF line ends): download it again."""
+    try:
+        return any(b"\r\r\n" in f.read_bytes() for f in PRO_DIR.rglob("*.py"))
+    except OSError:
+        return True
+
+
 def remove_bundle() -> None:
     shutil.rmtree(PRO_DIR, ignore_errors=True)
 
@@ -292,7 +300,8 @@ def bundle_problem(r: dict, pubkey: str | None = None) -> str | None:
 
 def sync_bundle(cfg: dict, timeout: float = 20) -> str:
     """Downloads the Pro bundle when the server has a newer one. Returns 'updated' / 'current' / an error."""
-    status, r = _post("/v1/bundle", {"key": cfg["key"], "device_id": device_id(cfg), "have": cfg.get("bundle_version") if (PRO_DIR / "PRO.md").exists() else None},
+    have = cfg.get("bundle_version") if (PRO_DIR / "PRO.md").exists() and not _bundle_damaged() else None
+    status, r = _post("/v1/bundle", {"key": cfg["key"], "device_id": device_id(cfg), "have": have},
                       timeout=timeout)
     if status != 200:
         if status in (402, 403, 404):
@@ -310,7 +319,9 @@ def sync_bundle(cfg: dict, timeout: float = 20) -> str:
         if tmp.resolve() not in dest.parents:          # never write outside the bundle folder
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(text, encoding="utf-8")
+        # newline="": the server sends CRLF and text mode made it CR CR LF, which breaks every backslash line
+        # continuation (2026-12-08: pro/drawing_read.py did not compile on Windows)
+        dest.write_text(text.replace("\r\n", "\n"), encoding="utf-8", newline="")
     remove_bundle()
     tmp.rename(PRO_DIR)
     cfg["bundle_version"] = r["version"]
