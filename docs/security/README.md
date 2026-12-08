@@ -34,6 +34,7 @@ No SolidWorks add-in DLL, no service, no driver, no admin rights, no registry wr
 | Claude Code | Anthropic telemetry / error reporting | per Anthropic's defaults | usage metrics, redacted error reports (never code or prompts) | can be turned off by policy (`claude_nonessential_traffic`) |
 | Tab (`updater.py`) | `api.github.com`, `raw.githubusercontent.com` | at start, then at most once a day | a plain GET; GitHub sees the IP and `User-Agent: claude-solidworks-tab` | nothing about the user; can be turned off by policy (`update_check`) |
 | Tab (`pro_license.py`) | licence server | only after the user starts a Pro purchase / activation | licence key, a SHA-256 hash of the Windows `MachineGuid`, the computer name, the email the user pays with | no CAD data, no prompts; computer name can be withheld by policy; everything can be turned off by policy (`pro`) |
+| Tab (`usage_ping.py`) | licence server `/v1/ping` | **off unless the user turns it on** (privacy card); then at most once a week | a random install id (uuid4, made for this only, not the PC id), the add-on version, the plan (free / trial / pro / company). The server stores id + week + version + plan, no IP | no name, PC name, email, CAD data or prompts; forced off by policy (`usage_ping` or `pro`) |
 | Browser | Grow payment page | only when the user clicks "Upgrade" | whatever the user types in Grow's page | the add-on never sees card data |
 
 The tab starts Claude Code with `--strict-mcp-config` and no MCP servers, and with the tool list limited to

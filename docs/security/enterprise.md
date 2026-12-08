@@ -34,6 +34,7 @@ Create `%ProgramData%\ClaudeSolidWorks\policy.json` (admin-only by default, so u
 | `send_device_name` | true | licence checks send only the hashed PC id, not the Windows computer name |
 | `claude_nonessential_traffic` | true | Claude Code started by the tab runs with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DISABLE_TELEMETRY=1`, `DISABLE_ERROR_REPORTING=1` (no metrics, error reports, surveys or /feedback) |
 | `test_hooks` | false | (keep false) the local `inject.json` test hook stays off |
+| `usage_ping` | true | the opt-in anonymous weekly usage count (random id, version, plan) stays off on every PC, and its switch is hidden. It is off by default anyway; this keeps users from turning it on |
 
 With all four set to `false`, the only outbound traffic is Claude Code's model connection.
 

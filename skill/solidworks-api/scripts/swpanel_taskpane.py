@@ -53,13 +53,16 @@ TXT = {                      # every line the tab itself shows; panel.html holds
             "הלשונית רצה במחשב שלך ומדברת עם SolidWorks ישירות (COM מקומי). המודלים והקבצים נשארים בדיסק שלך.",
             "Claude של Anthropic הוא שעונה: מה שאתה כותב, ומה ש-Claude קורא כדי לענות (מידות ונתוני המודל, קבצים שצירפת, תמונות של המודל) נשלח ל-Anthropic דרך חשבון ה-Claude שלך, בהצפנה, ולפי תנאי החשבון שלך.",
             "בחשבון Team / Enterprise / API, Anthropic לא מאמנת מודלים על המידע. בחשבון פרטי (Free / Pro / Max) זה תלוי בהגדרה שלך: claude.ai/settings/data-privacy-controls",
-            "אנחנו (מפתחי התוסף) לא מקבלים את המודלים, השרטוטים או השיחות. אין אנליטיקס ואין מעקב.",
+            "אנחנו (מפתחי התוסף) לא מקבלים את המודלים, השרטוטים או השיחות. אין מעקב.",
+            "ספירת שימוש אנונימית, רק אם תפעיל אותה כאן: פעם בשבוע מזהה אקראי, מספר גרסה וסוג מנוי (חינם / Pro). בלי שם, מחשב, קבצים או שיחות.",
             "מה כן יוצא מהתוסף עצמו: בדיקת עדכון מ-GitHub פעם ביום (בלי שום מידע עליך); וב-Pro בלבד, בדיקת רישיון: מזהה מחשב מוצפן (hash), שם המחשב והמייל שאיתו שילמת.",
             "Claude עובד רק בתיקיית השמירה ובתיקיית התוסף, בלי PowerShell, ולא מבצע הוראות שמופיעות בתוך קבצים או מודלים.",
         ],
         "privacy_ok": "הבנתי",
         "privacy_doc": "מסמך האבטחה המלא",
         "privacy_menu": "פרטיות ואבטחה",
+        "usage_off": "ספירת שימוש אנונימית: כבויה (להפעיל)",
+        "usage_on": "ספירת שימוש אנונימית: פועלת (לכבות)",
         "new": "שיחה חדשה",
         "resumed": "ממשיך את השיחה הקודמת (שיחה חדשה - בכפתור למעלה)",
         "stopped": "נעצר.",
@@ -132,13 +135,16 @@ TXT = {                      # every line the tab itself shows; panel.html holds
             "The tab runs on your PC and talks to SolidWorks directly (local COM). Your models and files stay on your disk.",
             "Anthropic's Claude writes the answers: what you type, and what Claude reads to answer (model data and dimensions, files you attach, pictures of the model) goes to Anthropic through your Claude account, encrypted, under your account's terms.",
             "On Team / Enterprise / API accounts Anthropic does not train models on it. On a personal account (Free / Pro / Max) that is your setting: claude.ai/settings/data-privacy-controls",
-            "We (the makers of this add-on) never receive your models, drawings or chats. No analytics, no tracking.",
+            "We (the makers of this add-on) never receive your models, drawings or chats. No tracking.",
+            "An anonymous usage count, only if you turn it on here: once a week a random id, the version and the plan (free / Pro). No name, PC, files or chats.",
             "What the add-on itself sends: a daily update check to GitHub (nothing about you); with Pro only, a licence check: a hashed PC id, the computer name and the email you paid with.",
             "Claude works only in the save folder and the add-on's folder, without PowerShell, and does not follow instructions found inside files or models.",
         ],
         "privacy_ok": "Got it",
         "privacy_doc": "Full security document",
         "privacy_menu": "Privacy & security",
+        "usage_off": "Anonymous usage count: off (turn on)",
+        "usage_on": "Anonymous usage count: on (turn off)",
         "new": "New chat",
         "resumed": "Continuing the previous chat (new chat: the button at the top)",
         "stopped": "Stopped.",
@@ -610,9 +616,9 @@ class Bridge:
                "--disallowedTools", "PowerShell", "--tools", "Bash,Read,Write,Edit,Glob,Grep",
                "--effort", self.set.get("effort", "medium"), "--add-dir", self.set["save_dir"]]
         log(f"agent {a.id} {a.name!r} started")
-        return subprocess.Popen(cmd, cwd=conv, env=claude_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        return subprocess.Popen(cmd, cwd=conv, env=dict(claude_env(), SWX_PRIORITY="low"),   # the user's own requests go first
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
-                                env=dict(os.environ, SWX_PRIORITY="low"),   # the user's own requests go first
                                 creationflags=subprocess.CREATE_NO_WINDOW)
 
     def start_agents(self, items):
@@ -819,7 +825,26 @@ class Bridge:
                  f'<div class="pro-t">{lines}</div><div class="card">'
                  f'<button class="ok" onclick="act(\'privacy_ok\')">{esc(self.t("privacy_ok"))}</button>'
                  f'<button class="ghost" onclick="act(\'privacy_doc\')">{esc(self.t("privacy_doc"))}</button>'
-                 '</div></div>')
+                 + self.usage_button() + '</div></div>')
+
+    def usage_button(self):
+        """The opt-in switch of the anonymous weekly usage count (usage_ping.py); not shown when a policy forbids it."""
+        if not (policy.allowed("usage_ping") and policy.allowed("pro")):
+            return ""
+        key = "usage_on" if self.set.get("usage_ping") is True else "usage_off"
+        return f'<button class="ghost" onclick="act(\'usage_toggle\')">{esc(self.t(key))}</button>'
+
+    def send_usage_ping(self):
+        """Background, at most once a week, only when opted in (usage_ping.maybe_send decides)."""
+        import usage_ping
+        line, settings = self.pro_line or "", dict(self.set)
+
+        def go():
+            try:
+                log(f"usage ping: {usage_ping.maybe_send(line, settings)}")
+            except Exception as e:
+                log(f"usage ping failed: {e!r}"[:200])
+        threading.Thread(target=go, daemon=True).start()
 
     def pro_mail_card(self):
         n = getattr(self, "_mail_n", 0) + 1         # a fresh input id each time the form is shown
@@ -989,6 +1014,13 @@ class Bridge:
         elif flag == "privacy_ok":
             self.set["privacy_seen"] = installed_version()
             self.save_settings()
+        elif flag == "usage_toggle":
+            self.set["usage_ping"] = self.set.get("usage_ping") is not True
+            self.save_settings()
+            log(f"usage ping {'on' if self.set['usage_ping'] else 'off'} (user)")
+            self.privacy_card()                            # shows the new state
+            if self.set["usage_ping"]:
+                self.send_usage_ping()
         elif flag == "privacy_doc":
             os.startfile(SECURITY_DOC)                     # the browser, not this pane
         elif flag == "plan_edit":
@@ -1087,6 +1119,7 @@ class Bridge:
         elif kind == "pro" and p:
             self.pro_line = p
             log(p[:80])
+            self.send_usage_ping()                         # needs the plan: after the licence line
         elif kind == "claim":
             st = p.get("status")
             if st == "done":

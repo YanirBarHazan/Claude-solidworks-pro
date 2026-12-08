@@ -95,6 +95,6 @@ def test_privacy_card_text_is_complete():
     import swpanel_taskpane as tp
     for lang in ("he", "en"):
         lines = tp.TXT[lang]["privacy_lines"]
-        assert len(lines) == len(tp.TXT["he"]["privacy_lines"]) == 6
+        assert len(lines) == len(tp.TXT["he"]["privacy_lines"]) == 7     # 7th: the opt-in usage count
         joined = " ".join(lines)
         assert "Anthropic" in joined and "GitHub" in joined     # says plainly who receives what

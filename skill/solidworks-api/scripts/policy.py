@@ -9,7 +9,8 @@ by default, so a user cannot loosen it; the skill only reads it. Any key may be 
       "send_device_name": false,    # licence checks send only the hashed PC id, not the Windows computer name
       "claude_nonessential_traffic": false,  # Claude Code started by the tab sends no usage metrics, error
                                              # reports, surveys or /feedback (CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC)
-      "test_hooks": false           # (default) the tab ignores inject.json, the local test hook
+      "test_hooks": false,          # (default) the tab ignores inject.json, the local test hook
+      "usage_ping": false           # the opt-in anonymous weekly usage count stays off, whatever the user chose
     }
 
 Environment variables override nothing here on purpose: a policy is a company decision, not a user setting.
@@ -19,7 +20,7 @@ import json
 import os
 
 DEFAULTS = {"update_check": True, "pro": True, "send_device_name": True, "claude_nonessential_traffic": True,
-            "test_hooks": False}
+            "test_hooks": False, "usage_ping": True}
 
 
 def path():
