@@ -10,7 +10,10 @@
 Keyless activation: the customer never sees a key. `buy` (or the tab's "Upgrade to Pro") registers this PC with the
 email the customer pays with; the payment binds the licence to the PC and the key arrives here only (never printed).
 The PC id is tied to Windows (MachineGuid): a copied config file does not carry Pro to another PC.
-Stdlib only. Stores the key in %APPDATA%\\claude-solidworks\\pro.json (or ~/.config/claude-solidworks).
+Stdlib only. Stores the key in %APPDATA%\\claude-solidworks\\pro.json (or ~/.config/claude-solidworks); on Windows
+the key is encrypted there with DPAPI (only this Windows user on this PC can read it back).
+The Pro bundle is only written to disk when its Ed25519 signature checks out against BUNDLE_PUBKEY (once set).
+A company policy (policy.py, %ProgramData%) can turn the licence server off completely, or keep the PC name private.
 Activation registers the Pro MCP server with Claude Code (`claude mcp add ... swpro`), so the Pro tools
 appear in Claude's tool list. They run on the Pro server and stop working when the subscription ends.
 """
@@ -30,6 +33,8 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+import policy
+
 SERVER = os.environ.get("SWPRO_URL", "https://swpro.yanirbh3.workers.dev").rstrip("/")
 PLANS_URL = "https://github.com/YanirBarHazan/claude-solidworks-pro/blob/main/PLANS.md"
 PAY_URL = f"{SERVER}/pay"            # the server redirects to the current payment page (Grow)
@@ -41,6 +46,9 @@ try:
 except OSError:
     _VER = "0"
 USER_AGENT = f"claude-solidworks/{_VER} (+{PLANS_URL})"
+# Ed25519 public key (hex, 32 bytes) of the publisher's bundle-signing key. Empty = the server does not sign yet:
+# the bundle is accepted unsigned (the old behaviour). Once set, an unsigned or altered bundle is refused.
+BUNDLE_PUBKEY = os.environ.get("SWPRO_BUNDLE_PUBKEY", "")
 FREE_MAX_AGENTS = 3                  # parallel agents in the Claude tab; Pro: up to agents.MAX_LIMIT
 
 
@@ -62,11 +70,56 @@ def machine_hash() -> str:
     return hashlib.sha256(f"swpro|{guid}".encode()).hexdigest()[:32]
 
 
+def _dpapi(data: bytes, protect: bool) -> bytes | None:
+    """Windows DPAPI (CryptProtectData / CryptUnprotectData), current user scope. None off Windows or on failure."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class BLOB(ctypes.Structure):
+            _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+        buf = ctypes.create_string_buffer(data, len(data))
+        src, out = BLOB(len(data), buf), BLOB()
+        entropy = b"claude-solidworks-pro"
+        ebuf = ctypes.create_string_buffer(entropy, len(entropy))
+        ent = BLOB(len(entropy), ebuf)
+        fn = ctypes.windll.crypt32.CryptProtectData if protect else ctypes.windll.crypt32.CryptUnprotectData
+        if not fn(ctypes.byref(src), None, ctypes.byref(ent), None, None, 0x1, ctypes.byref(out)):  # UI_FORBIDDEN
+            return None
+        try:
+            return ctypes.string_at(out.pbData, out.cbData)
+        finally:
+            ctypes.windll.kernel32.LocalFree(out.pbData)
+    except Exception:
+        return None
+
+
+def protect_key(key: str) -> dict:
+    """What pro.json stores for the key: DPAPI-encrypted on Windows, plain elsewhere."""
+    enc = _dpapi(key.encode(), True)
+    return {"key_dpapi": base64.b64encode(enc).decode()} if enc else {"key": key}
+
+
+def unprotect_key(cfg: dict) -> str | None:
+    if cfg.get("key_dpapi"):
+        raw = _dpapi(base64.b64decode(cfg["key_dpapi"]), False)
+        return raw.decode() if raw else None
+    return cfg.get("key")
+
+
 def load() -> dict:
     try:
         cfg = json.loads(_config_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         cfg = {}
+    if cfg.get("key_dpapi"):
+        key = unprotect_key(cfg)
+        cfg.pop("key_dpapi", None)
+        if key:
+            cfg["key"] = key
     m = machine_hash()
     if cfg.get("machine") and cfg["machine"] != m:    # the file came from another PC: nothing of it counts here
         cfg = {"machine": m}
@@ -78,7 +131,19 @@ def load() -> dict:
 def save(cfg: dict) -> None:
     p = _config_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    out = {k: v for k, v in cfg.items() if k != "key"}
+    if cfg.get("key"):
+        out.update(protect_key(cfg["key"]))
+    p.write_text(json.dumps(out, indent=2), encoding="utf-8")
+
+
+def device_name() -> str | None:
+    """The Windows computer name, shown to the customer / support next to the PC slot; None under a policy."""
+    return platform.node() if policy.allowed("send_device_name") else None
+
+
+class PolicyOff(OSError):
+    """The company policy turned the licence server off (policy.json "pro": false)."""
 
 
 def device_id(cfg: dict) -> str:
@@ -91,7 +156,7 @@ def device_id(cfg: dict) -> str:
 def claim_start(email: str, timeout: float = 10) -> dict:
     """Ask Pro for THIS PC with the email the customer pays with. -> {'ok', 'status', 'pay_url'} (no secret)."""
     cfg = load()
-    status, r = _post("/v1/claim/start", {"email": email, "device_id": device_id(cfg), "device_name": platform.node()},
+    status, r = _post("/v1/claim/start", {"email": email, "device_id": device_id(cfg), "device_name": device_name()},
                       timeout=timeout)
     if r.get("ok"):
         cfg.update(claim=r["claim"], claim_email=email.strip().lower(), claim_at=int(time.time()))
@@ -107,7 +172,7 @@ def claim_poll(timeout: float = 10) -> dict:
     if not cfg.get("claim"):
         return {"ok": True, "status": "none"}
     status, r = _post("/v1/claim/poll", {"claim": cfg["claim"], "device_id": device_id(cfg),
-                                         "device_name": platform.node()}, timeout=timeout)
+                                         "device_name": device_name()}, timeout=timeout)
     st = r.get("status") or r.get("error")
     if st == "done" and r.get("key"):
         cfg["key"], cfg["token"] = r["key"], r.get("token")
@@ -156,6 +221,8 @@ def buy(email: str, wait_min: int = 30) -> int:
 
 
 def _post(path: str, body: dict, timeout: float = 10) -> tuple[int, dict]:  # noqa: D401
+    if not policy.allowed("pro"):
+        raise PolicyOff("licence server turned off by company policy")
     req = urllib.request.Request(SERVER + path, data=json.dumps(body).encode(), headers={"content-type": "application/json", "user-agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -197,6 +264,32 @@ def remove_bundle() -> None:
     shutil.rmtree(PRO_DIR, ignore_errors=True)
 
 
+def bundle_problem(r: dict, pubkey: str | None = None) -> str | None:
+    """None when the bundle may be written: its manifest is signed by BUNDLE_PUBKEY and every file matches it.
+    Without a configured key the bundle is accepted as before (the server does not sign yet)."""
+    pubkey = BUNDLE_PUBKEY if pubkey is None else pubkey
+    if not pubkey:
+        return None
+    import ed25519_verify
+    manifest, sig = r.get("manifest"), r.get("sig")
+    if not manifest or not sig:
+        return "bundle_unsigned"
+    try:
+        ok = ed25519_verify.verify(bytes.fromhex(pubkey), manifest.encode("utf-8"), base64.b64decode(sig))
+        m = json.loads(manifest)
+    except (ValueError, TypeError):
+        return "bundle_bad_signature"
+    if not ok:
+        return "bundle_bad_signature"
+    files = r.get("files") or {}
+    if m.get("version") != r.get("version") or set(m.get("files", {})) != set(files):
+        return "bundle_mismatch"
+    for rel, text in files.items():
+        if hashlib.sha256(text.encode("utf-8")).hexdigest() != m["files"][rel]:
+            return "bundle_mismatch"
+    return None
+
+
 def sync_bundle(cfg: dict, timeout: float = 20) -> str:
     """Downloads the Pro bundle when the server has a newer one. Returns 'updated' / 'current' / an error."""
     status, r = _post("/v1/bundle", {"key": cfg["key"], "device_id": device_id(cfg), "have": cfg.get("bundle_version") if (PRO_DIR / "PRO.md").exists() else None},
@@ -207,6 +300,9 @@ def sync_bundle(cfg: dict, timeout: float = 20) -> str:
         return r.get("error") or f"http_{status}"
     if r.get("current"):
         return "current"
+    why = bundle_problem(r)
+    if why:
+        return why                                     # keep what is installed; write nothing that was not signed
     tmp = PRO_DIR.with_name("pro.new")
     shutil.rmtree(tmp, ignore_errors=True)
     for rel, text in r["files"].items():
@@ -228,7 +324,7 @@ def check(cfg: dict | None = None, timeout: float = 10) -> dict:
     if not cfg.get("key"):
         return {"pro": False, "state": "no_key", "source": "none", "upgrade_url": PLANS_URL}
     try:
-        status, r = _post("/v1/check", {"key": cfg["key"], "device_id": device_id(cfg), "device_name": platform.node()},
+        status, r = _post("/v1/check", {"key": cfg["key"], "device_id": device_id(cfg), "device_name": device_name()},
                           timeout=timeout)
     except (urllib.error.URLError, OSError):
         payload = _token_payload(cfg.get("token"))
@@ -306,6 +402,8 @@ PRO_PITCH = ("Pro: sheet metal, DXF drawing -> flat part, exploded views, stress
 def banner(timeout: float = 3) -> str:
     """One line for Claude to read at the start of every conversation (SKILL.md Step 0). Never raises, never slow:
     online check with a short timeout, cached token otherwise; refreshes the Pro bundle when it changed."""
+    if not policy.allowed("pro"):
+        return "PRO: off (company policy). Do not offer Pro or upgrades."
     try:
         cfg = load()
         if not cfg.get("key") and cfg.get("claim"):

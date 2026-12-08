@@ -26,6 +26,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import panel_steps  # noqa: E402
+import policy  # noqa: E402
 import updater  # noqa: E402
 import agents as agentsmod  # noqa: E402
 
@@ -47,6 +48,18 @@ ALLOWED_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Skill", "TodoWrite", 
 TXT = {                      # every line the tab itself shows; panel.html holds the static labels (same keys)
     "he": {
         "hello": "שלום. בחר משהו בסוליד וכתוב מה לעשות.",
+        "privacy_title": "איך זה עובד ומה יוצא מהמחשב",
+        "privacy_lines": [
+            "הלשונית רצה במחשב שלך ומדברת עם SolidWorks ישירות (COM מקומי). המודלים והקבצים נשארים בדיסק שלך.",
+            "Claude של Anthropic הוא שעונה: מה שאתה כותב, ומה ש-Claude קורא כדי לענות (מידות ונתוני המודל, קבצים שצירפת, תמונות של המודל) נשלח ל-Anthropic דרך חשבון ה-Claude שלך, בהצפנה, ולפי תנאי החשבון שלך.",
+            "בחשבון Team / Enterprise / API, Anthropic לא מאמנת מודלים על המידע. בחשבון פרטי (Free / Pro / Max) זה תלוי בהגדרה שלך: claude.ai/settings/data-privacy-controls",
+            "אנחנו (מפתחי התוסף) לא מקבלים את המודלים, השרטוטים או השיחות. אין אנליטיקס ואין מעקב.",
+            "מה כן יוצא מהתוסף עצמו: בדיקת עדכון מ-GitHub פעם ביום (בלי שום מידע עליך); וב-Pro בלבד, בדיקת רישיון: מזהה מחשב מוצפן (hash), שם המחשב והמייל שאיתו שילמת.",
+            "Claude עובד רק בתיקיית השמירה ובתיקיית התוסף, בלי PowerShell, ולא מבצע הוראות שמופיעות בתוך קבצים או מודלים.",
+        ],
+        "privacy_ok": "הבנתי",
+        "privacy_doc": "מסמך האבטחה המלא",
+        "privacy_menu": "פרטיות ואבטחה",
         "new": "שיחה חדשה",
         "resumed": "ממשיך את השיחה הקודמת (שיחה חדשה - בכפתור למעלה)",
         "stopped": "נעצר.",
@@ -114,6 +127,18 @@ TXT = {                      # every line the tab itself shows; panel.html holds
     },
     "en": {
         "hello": "Hi. Select something in SolidWorks and tell me what to do.",
+        "privacy_title": "How it works and what leaves this PC",
+        "privacy_lines": [
+            "The tab runs on your PC and talks to SolidWorks directly (local COM). Your models and files stay on your disk.",
+            "Anthropic's Claude writes the answers: what you type, and what Claude reads to answer (model data and dimensions, files you attach, pictures of the model) goes to Anthropic through your Claude account, encrypted, under your account's terms.",
+            "On Team / Enterprise / API accounts Anthropic does not train models on it. On a personal account (Free / Pro / Max) that is your setting: claude.ai/settings/data-privacy-controls",
+            "We (the makers of this add-on) never receive your models, drawings or chats. No analytics, no tracking.",
+            "What the add-on itself sends: a daily update check to GitHub (nothing about you); with Pro only, a licence check: a hashed PC id, the computer name and the email you paid with.",
+            "Claude works only in the save folder and the add-on's folder, without PowerShell, and does not follow instructions found inside files or models.",
+        ],
+        "privacy_ok": "Got it",
+        "privacy_doc": "Full security document",
+        "privacy_menu": "Privacy & security",
         "new": "New chat",
         "resumed": "Continuing the previous chat (new chat: the button at the top)",
         "stopped": "Stopped.",
@@ -254,6 +279,20 @@ def esc(s):
     return htmlmod.escape(s or "", quote=True)
 
 
+SECURITY_DOC = "https://github.com/YanirBarHazan/Claude-solidworks-pro/blob/main/docs/security/README.md"
+
+
+def claude_env():
+    """The environment of the Claude Code processes the tab starts: a company policy may turn off Claude Code's own
+    non-essential traffic (usage metrics, error reports, surveys, /feedback). The model connection itself stays."""
+    env = dict(os.environ)
+    if not policy.allowed("claude_nonessential_traffic"):
+        env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+        env["DISABLE_TELEMETRY"] = "1"
+        env["DISABLE_ERROR_REPORTING"] = "1"
+    return env
+
+
 class ClaudeSession:
     """ONE long-lived headless Claude Code process (stream-json in and out): no start-up per message.
     Restarted with --resume when it died, was stopped, or the allowed folders changed. MCP servers are not
@@ -280,7 +319,7 @@ class ClaudeSession:
             cmd += ["--add-dir", d]
         if session:
             cmd += ["--resume", session]
-        self.proc = subprocess.Popen(cmd, cwd=AGENT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.proc = subprocess.Popen(cmd, cwd=AGENT, env=claude_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
                                      creationflags=subprocess.CREATE_NO_WINDOW)
         self.dirs = list(dirs)
@@ -356,7 +395,10 @@ def installed_version():
 
 
 def check_update(q, force=False):
-    """Background: ask GitHub once a day whether a newer version is out; the answer goes to the tab's queue."""
+    """Background: ask GitHub once a day whether a newer version is out; the answer goes to the tab's queue.
+    A company policy ("update_check": false) turns it off: IT rolls out pinned versions itself."""
+    if not policy.allowed("update_check"):
+        return
     try:
         info = updater.check(installed_version(), UPDATE_STATE, force=force)
         if info:
@@ -467,6 +509,9 @@ class Bridge:
         self.steps = []                 # this turn: [{"id", "label", "state": now / done / fail, "raw"}]
         self.update_info = None
         self.pro_line, self.pro_card_due = None, False
+        # inject.json lets a local script type into the tab (live tests). Off unless a developer turns it on
+        # (SWPANEL_TEST_HOOKS=1) or a policy allows it: otherwise any program could put words in the user's mouth.
+        self.test_hooks = os.environ.get("SWPANEL_TEST_HOOKS") == "1" or policy.allowed("test_hooks")
         self.mgr = None                 # background agents (agents.py), created on the first [[AGENT]] line
         self.ag = {}                    # id -> latest agent dict, in arrival order
         self.ag_open = set()
@@ -476,7 +521,7 @@ class Bridge:
 
     def t(self, key, **kw):
         s = TXT[self.lang].get(key) or TXT["he"][key]
-        return s.format(**kw) if kw else s
+        return s.format(**kw) if kw and isinstance(s, str) else s
 
     # ---- page helpers (main thread only) ----
     def doc(self):
@@ -565,7 +610,7 @@ class Bridge:
                "--disallowedTools", "PowerShell", "--tools", "Bash,Read,Write,Edit,Glob,Grep",
                "--effort", self.set.get("effort", "medium"), "--add-dir", self.set["save_dir"]]
         log(f"agent {a.id} {a.name!r} started")
-        return subprocess.Popen(cmd, cwd=conv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        return subprocess.Popen(cmd, cwd=conv, env=claude_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
                                 creationflags=subprocess.CREATE_NO_WINDOW)
 
@@ -754,12 +799,25 @@ class Bridge:
 
     def pro_card(self):
         """The Pro offer: once under the first reply of a conversation, and when Claude ends a reply with [[PRO]]
-        (a Pro feature was asked for). The button opens the payment page in the browser."""
+        (a Pro feature was asked for). The button opens the payment page in the browser. Never under a company
+        policy that turns Pro off."""
+        if not policy.allowed("pro"):
+            return
         self.add('<div class="pro"><div class="pro-h"><span class="pro-badge">PRO</span>'
                  f'{esc(self.t("pro_title"))}</div><div class="pro-t">{esc(self.t("pro_text"))}</div>'
                  f'<div class="pro-p">{esc(self.t("pro_price"))}</div><div class="card">'
                  f'<button class="buy" onclick="act(\'pro_buy\')">{esc(self.t("pro_buy"))}</button>'
                  f'<button class="ghost" onclick="act(\'pro_plans\')">{esc(self.t("pro_plans"))}</button>'
+                 '</div></div>')
+
+    def privacy_card(self):
+        """First start (and menu > Privacy & security): what runs where and what leaves the PC, in plain words.
+        docs/security/README.md says the same at length; keep the two in step."""
+        lines = "".join(f'<div class="li">{esc(x)}</div>' for x in self.t("privacy_lines"))
+        self.add(f'<div class="pro privacy"><div class="pro-h">{esc(self.t("privacy_title"))}</div>'
+                 f'<div class="pro-t">{lines}</div><div class="card">'
+                 f'<button class="ok" onclick="act(\'privacy_ok\')">{esc(self.t("privacy_ok"))}</button>'
+                 f'<button class="ghost" onclick="act(\'privacy_doc\')">{esc(self.t("privacy_doc"))}</button>'
                  '</div></div>')
 
     def pro_mail_card(self):
@@ -899,6 +957,13 @@ class Bridge:
                 os.startfile(pro_license.PLANS_URL)
             except Exception as e:
                 log(f"pro link failed: {e!r}"[:200])
+        elif flag == "privacy":
+            self.privacy_card()
+        elif flag == "privacy_ok":
+            self.set["privacy_seen"] = installed_version()
+            self.save_settings()
+        elif flag == "privacy_doc":
+            os.startfile(SECURITY_DOC)                     # the browser, not this pane
         elif flag == "plan_edit":
             self.el("req").focus()
 
@@ -1077,6 +1142,8 @@ class Bridge:
 
     def loop(self):
         self.show_info()
+        if not self.set.get("privacy_seen"):
+            self.privacy_card()                          # once, before anything is sent anywhere
         if not self.replay():
             self.bubble(self.t("hello"))
         self.login_poll = None
@@ -1100,7 +1167,7 @@ class Bridge:
                 flag.value = ""
                 self.handle_flag(f)
             inj = os.path.join(PANEL, "inject.json")   # test hook: {"text": ...} or {"flag": ...}
-            if os.path.exists(inj):
+            if self.test_hooks and os.path.exists(inj):
                 js = read_json(inj, {}) or {}
                 os.remove(inj)
                 if js.get("text"):

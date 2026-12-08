@@ -155,6 +155,8 @@
                border-radius: 3px; padding: 1px 6px; margin-left: 7px; vertical-align: 1px;
                background: linear-gradient(135deg, #f5c542 0%, #f59e0b 100%); }
   .pro-t { font-size: 12px; color: #c3cee0; line-height: 1.55; }
+  .privacy { border-color: #2c5a4a; }
+  .privacy .li { margin: 3px 0; }
   .pro-p { font-size: 11px; color: #f5c542; margin-top: 5px; }
   .pro .card button { padding: 5px 16px; }
   .buy { background: #f5b42a; color: #0d1117; border: 1px solid #f5b42a; font-weight: 700; }
@@ -233,14 +235,14 @@
   // Keys here = the static labels; swpanel_taskpane.py TXT holds the lines Python writes into the chat.
   var L = {
     he: { dir: 'rtl', title: 'מהנדס Claude', folder: 'תיקיית שמירה', newchat: 'שיחה חדשה', file: 'צרף קובץ',
-          menu: 'עוד', working: 'עובד', dirnow: 'שומר ב:',
+          menu: 'עוד', privacy: 'פרטיות ואבטחה', working: 'עובד', dirnow: 'שומר ב:',
           stop: 'עצור', send: 'שלח', ph: 'מה לעשות? (Enter שולח, Shift+Enter שורה חדשה)',
           foot: 'Claude עלול לטעות - בדוק מידות חשובות מול ספק / שרטוט.',
           chips: [['בדיקת ייצור', 'בדוק את החלק לייצור: באיזו שיטה הכי נכון לייצר אותו ומה כדאי לשנות'],
                   ['ייעול ועלות', 'איך להוזיל או לפשט את החלק / ההרכבה בלי לפגוע בתפקוד?'],
                   ['הסבר מודל', 'הסבר לי את המודל: מה מניע מה ואיך משנים אותו']] },
     en: { dir: 'ltr', title: 'Claude engineer', folder: 'Save folder', newchat: 'New chat', file: 'Attach file',
-          menu: 'More', working: 'Working', dirnow: 'Saving to:',
+          menu: 'More', privacy: 'Privacy & security', working: 'Working', dirnow: 'Saving to:',
           stop: 'Stop', send: 'Send', ph: 'What should I do? (Enter sends, Shift+Enter new line)',
           foot: 'Claude can make mistakes - check critical dimensions against the supplier / drawing.',
           chips: [['Manufacturing check', 'Check this part for manufacturing: which method suits it best and what should change'],
@@ -259,6 +261,7 @@
     byId('t1txt').innerText = t.title;
     byId('bnew').title = t.newchat; byId('plus').title = t.file; byId('bmenu').title = t.menu;
     byId('m_folder').innerText = t.folder; byId('m_new').innerText = t.newchat; byId('m_file').innerText = t.file;
+    byId('m_privacy').innerText = t.privacy;
     byId('wk').innerText = t.working; byId('mdirk').innerText = t.dirnow;
     byId('stop').title = t.stop; byId('send').title = t.send;
     byId('req').placeholder = t.ph;
@@ -309,6 +312,7 @@
     <div id="m_file" onclick="mact('file')">צרף קובץ</div>
     <div id="m_new" onclick="mact('new')">שיחה חדשה</div>
     <div id="m_agents" onclick="mact('agents_max')">סוכנים במקביל: 3</div>
+    <div id="m_privacy" onclick="mact('privacy')">פרטיות ואבטחה</div>
     <div class="mdir"><span id="mdirk">שומר ב:</span> <span id="dir" dir="ltr">...</span></div>
   </div>
 </div>
