@@ -81,7 +81,7 @@ print("all 60 holes")
 def main():
     print("output:", DIR)
     if not swx.ensure_worker():
-        check("worker starts", False, why="no worker: is SolidWorks open?")
+        check("worker starts", False, why=swx.why_no_worker())
         return
     st = swx.call("status", [])
     if not st.get("ok"):

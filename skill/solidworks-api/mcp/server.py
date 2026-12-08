@@ -64,8 +64,7 @@ def _call(cmd, args):
 def _call_raw(cmd, args):
     """-> (text for the model, the command's raw result)."""
     if cmd not in ("ping", "status", "cancel") and not swx.ensure_worker():
-        return ("SolidWorks worker did not start: is SolidWorks open on this PC? "
-                "(the worker connects to the running instance)"), None
+        return "SolidWorks worker did not start: " + swx.why_no_worker(), None
     r = swx.call(cmd, args)
     out = []
     if r.get("printed"):

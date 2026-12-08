@@ -90,10 +90,10 @@ def call(cmd, args):
                 break
             time.sleep(0.2)
     if w is None:
-        return {"ok": False, "result": "worker not running: the Claude tab starts it (or run swpanel_worker.py)"}
+        return {"ok": False, "result": "worker not running: " + _no_worker_hint()}
     s = connect(w.get("port"), BUSY_WAIT if pid_alive(w.get("pid")) else 0)
     if s is None:
-        return {"ok": False, "result": "worker not running: the Claude tab starts it (or run swpanel_worker.py)"}
+        return {"ok": False, "result": "worker not running: " + _no_worker_hint()}
     with s:
         s.settimeout(None)
         if cmd == "run":                 # the worker runs in another folder: send the script's full path
@@ -123,10 +123,45 @@ def call(cmd, args):
     return json.loads(data.decode("utf-8"))
 
 
+def _no_worker_hint():
+    st = sw_state()
+    return SW_HINT[st] if st in SW_HINT else "the Claude tab starts it (or run swpanel_worker.py)"
+
+
+def sw_state():
+    """Is there a SolidWorks to talk to? -> "ok" | "not running" | "unreachable".
+    "unreachable": SLDWORKS.exe runs but is not registered for automation - seen after a crash in a script or a
+    dropped connection (2026-12-08: the window stays open, every client fails with 'Operation unavailable').
+    Only a restart of SolidWorks fixes it; waiting does not."""
+    try:
+        import pythoncom
+        pythoncom.GetActiveObject("SldWorks.Application")
+        return "ok"
+    except ImportError:
+        return "ok"                     # no pywin32 here: let the worker find out
+    except Exception:
+        pass
+    import subprocess
+    try:
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq SLDWORKS.exe", "/NH"], capture_output=True,
+                             text=True, timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except Exception:
+        return "not running"
+    return "unreachable" if "sldworks.exe" in out.lower() else "not running"
+
+
+SW_HINT = {"not running": "SolidWorks is not open: open it first",
+           "unreachable": "SolidWorks is open but does not accept connections (it lost its automation link, "
+                          "usually after a crash): save your work, close SolidWorks and open it again"}
+
+
 def ensure_worker(timeout=START_WAIT):
-    """Start the warm worker when none answers (the Claude tab normally starts it). -> True when it answers."""
+    """Start the warm worker when none answers (the Claude tab normally starts it). -> True when it answers.
+    Returns at once (False) when there is no SolidWorks it could connect to: see sw_state() / why_no_worker()."""
     if call("ping", []).get("ok"):
         return True
+    if sw_state() != "ok":
+        return False
     import subprocess
     import time
     here = os.path.dirname(os.path.abspath(__file__))
@@ -140,6 +175,11 @@ def ensure_worker(timeout=START_WAIT):
         if call("ping", []).get("ok"):
             return True
     return False
+
+
+def why_no_worker():
+    """One line for the user when the worker does not answer."""
+    return SW_HINT.get(sw_state(), "the worker did not start: see ~/.solidworks-api/swpanel/taskpane.log")
 
 
 if __name__ == "__main__":
