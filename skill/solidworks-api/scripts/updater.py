@@ -14,7 +14,7 @@ import subprocess
 import time
 import urllib.request
 
-REPO = "YanirBarHazan/Claude-solidworks-pro"
+REPO = "YanirBarHazan/solsmith"
 RELEASES = f"https://api.github.com/repos/{REPO}/releases/latest"
 MAIN_VERSION = f"https://raw.githubusercontent.com/{REPO}/main/skill/solidworks-api/VERSION"
 DAY = 24 * 3600

@@ -91,7 +91,7 @@ flowchart LR
 </div>
 
 ```
-powershell -ExecutionPolicy Bypass -NoExit -c "irm https://raw.githubusercontent.com/YanirBarHazan/Claude-solidworks-pro/main/install.ps1 | iex"
+powershell -ExecutionPolicy Bypass -NoExit -c "irm https://raw.githubusercontent.com/YanirBarHazan/solsmith/main/install.ps1 | iex"
 ```
 
 <div dir="rtl">
@@ -148,12 +148,12 @@ powershell -ExecutionPolicy Bypass -NoExit -c "irm https://raw.githubusercontent
 </div>
 
 ```
-powershell -ExecutionPolicy Bypass -NoExit -c "$env:SW_INSTALL_REF='v2.7.0'; irm https://raw.githubusercontent.com/YanirBarHazan/Claude-solidworks-pro/v2.7.0/install.ps1 | iex"
+powershell -ExecutionPolicy Bypass -NoExit -c "$env:SW_INSTALL_REF='v2.7.0'; irm https://raw.githubusercontent.com/YanirBarHazan/solsmith/v2.7.0/install.ps1 | iex"
 ```
 
 <div dir="rtl">
 
-או מורידים את `install.ps1` מ[עמוד הגרסאות](https://github.com/YanirBarHazan/Claude-solidworks-pro/releases),
+או מורידים את `install.ps1` מ[עמוד הגרסאות](https://github.com/YanirBarHazan/solsmith/releases),
 קוראים אותו ומריצים `powershell -ExecutionPolicy Bypass -File install.ps1 -Ref v2.7.0`. ‏`-Ref` מקבל תגית גרסה,
 ענף או commit.
 
