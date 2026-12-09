@@ -33,6 +33,13 @@ IMAGE = re.compile(r"\[\[IMAGE\s+(.+?)\]\]")
 NEED = re.compile(r"\[\[NEED\]\]\s*(.+)", re.S)
 
 
+def tokens(usage):
+    """Tokens one agent used: everything Claude read and wrote (cache reads count, at a lower price)."""
+    u = usage or {}
+    return sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens",
+                                             "output_tokens"))
+
+
 class Agent:
     def __init__(self, aid, name, task):
         self.id, self.name, self.task = aid, name, task
@@ -40,12 +47,14 @@ class Agent:
         self.steps, self.t0, self.t1, self.proc = [], None, None, None
         self.usage = {}
         self.attempt, self.fault, self.not_before, self.work = 1, None, 0.0, None
+        self.after, self.model, self.inputs = [], None, ""     # build order, Claude model, results it builds on
 
     def as_dict(self):
         return {"id": self.id, "name": self.name, "task": self.task, "state": self.state, "step": self.step,
                 "steps": list(self.steps), "text": self.text, "images": list(self.images), "need": self.need,
                 "s": round((self.t1 or time.time()) - self.t0, 1) if self.t0 else 0.0,
-                "attempt": self.attempt, "fault": self.fault, "work": self.work}
+                "attempt": self.attempt, "fault": self.fault, "work": self.work, "after": list(self.after),
+                "model": self.model, "tokens": tokens(self.usage)}
 
 
 class AgentManager:
@@ -56,15 +65,30 @@ class AgentManager:
         self.on_finish = on_finish      # called with the agent when it ends for good (the tab closes its documents)
         self.lang = lang
         self.agents, self.lock, self.n = [], threading.RLock(), 0
+        self._sent = False      # agents_done told for this batch
 
     # ---- queue
-    def add(self, name, task):
+    def add_batch(self, items):
+        """[(name, task, {"after": [...], "model": ...})]: all added first, then scheduled - so an agent never starts
+        before the agent it waits for is known. -> ids."""
+        with self.lock:
+            ids = [self.add(n, t, schedule=False, **(o or {})) for n, t, o in items]
+            self._schedule()
+            return ids
+
+    def add(self, name, task, after=(), model=None, schedule=True):
+        """after: names of agents of this batch that must finish first (an assembly after its parts); their
+        reports and folders are handed to this one. model: the Claude model for it (the tab picks a default)."""
         with self.lock:
             self.n += 1
             a = Agent(f"a{self.n}", name.strip() or f"agent {self.n}", task.strip())
+            a.after = [x.strip() for x in after if x and x.strip() and x.strip() != a.name]
+            a.model = model
             self.agents.append(a)
+            self._sent = False
             self._emit(a)
-            self._schedule()
+            if schedule:
+                self._schedule()
             return a.id
 
     def running(self):
@@ -73,14 +97,60 @@ class AgentManager:
     def active(self):
         return any(a.state in ("queued", "running") for a in self.agents)
 
+    def _deps(self, a):
+        """-> "ready" | "wait" | the name of a dependency that ended without finishing. A name that is no agent of
+        this batch is ignored (a typo must not hold the build forever)."""
+        by = {x.name: x for x in self.agents}
+        for d in a.after:
+            x = by.get(d)
+            if x is None or x.state == "done":
+                continue
+            if x.state in ("failed", "stopped"):
+                return d
+            return "wait"
+        return "ready"
+
     def _schedule(self):
         with self.lock:
             now = time.time()
             for a in self.agents:
+                if a.state != "queued":
+                    continue
+                dep = self._deps(a)
+                if dep not in ("ready", "wait"):         # what it builds on did not finish: it cannot either
+                    a.state, a.t1 = "failed", time.time()
+                    a.text = f"not started: {dep} did not finish"
+                    self._emit(a)
+                    return self._schedule()             # agents after this one fail the same way
+            for a in self.agents:
                 if len(self.running()) >= self.max:
                     break
-                if a.state == "queued" and a.not_before <= now:
+                if a.state == "queued" and a.not_before <= now and self._deps(a) == "ready":
+                    a.inputs = self._inputs(a)
                     self._start(a)
+            waiting = [a for a in self.agents if a.state == "queued"]
+            if waiting and not self.running() and all(a.not_before <= now for a in waiting):
+                for a in waiting:                         # nothing runs and nothing can start: a cycle
+                    a.state, a.t1 = "failed", time.time()
+                    a.text = "not started: its 'after' agents wait for each other (a cycle)"
+                    self._emit(a)
+            self._maybe_done()
+
+    def _maybe_done(self):
+        """Tell the tab once when every agent of the batch has ended."""
+        if self.agents and not self.active() and not self._sent:
+            self._sent = True
+            self.out.put(("agents_done", [x.as_dict() for x in self.agents]))
+
+    def _inputs(self, a):
+        """The reports and folders of the agents this one builds on: its only view of their work."""
+        by = {x.name: x for x in self.agents}
+        out = []
+        for d in a.after:
+            x = by.get(d)
+            if x is not None and x.state == "done":
+                out.append(f"- {x.name} (folder {x.work or '?'}): {x.text or '-'}")
+        return "\n".join(out)
 
     def _start(self, a):
         a.state, a.t0 = "running", time.time()
@@ -144,8 +214,6 @@ class AgentManager:
                 except Exception:
                     pass
             self._schedule()
-            if not self.active():
-                self.out.put(("agents_done", [x.as_dict() for x in self.agents]))
 
     def _retry(self, a, final):
         """A failed agent whose failure was a fault, not its own work: queue it once more (after retry_delay) to
@@ -195,9 +263,9 @@ class AgentManager:
 # ---------------------------------------------------------------- what the tab draws
 COLORS = {"queued": "#5d6b7c", "running": "#38c8f0", "done": "#34d399", "failed": "#f87171", "stopped": "#7d8b9c"}
 WORDS = {"he": {"queued": "בתור", "running": "עובד", "done": "סיים", "failed": "נכשל", "stopped": "נעצר",
-                "main": "ראשי", "merge": "איחוד"},
+                "main": "ראשי", "merge": "איחוד", "after": "ממתין ל: {x}"},
          "en": {"queued": "queued", "running": "working", "done": "done", "failed": "failed", "stopped": "stopped",
-                "main": "Main", "merge": "Merge"}}
+                "main": "Main", "merge": "Merge", "after": "waits for {x}"}}
 
 
 def _esc(s):
@@ -255,6 +323,8 @@ def agent_card(a, lang="he"):
     w = WORDS.get(lang, WORDS["he"])
     col = COLORS.get(a["state"], "#5d6b7c")
     now = a["step"] if a["state"] == "running" and a["step"] else w.get(a["state"], a["state"])
+    if a["state"] == "queued" and a.get("after"):
+        now = w["after"].format(x=", ".join(a["after"]))
     pulse = " pulse" if a["state"] == "running" else ""
     img = ""
     if a.get("images"):
@@ -272,7 +342,8 @@ def results_message(agents, lang="he"):
         "The agents have finished. Check each result with a measurement, bring them together and report to me:"
     lines = [head]
     for a in agents:
-        lines.append(f"\n## {a['name']} ({a['state']}, {a['s']:.0f} s)\ntask: {a['task']}\n{a['text'] or '-'}")
+        lines.append(f"\n## {a['name']} ({a['state']}, {a['s']:.0f} s, {a.get('tokens', 0) // 1000}k tokens)\n"
+                     f"task: {a['task']}\n{a['text'] or '-'}")
         for p in a["images"]:
             lines.append(f"image: {p}")
         if a["need"]:

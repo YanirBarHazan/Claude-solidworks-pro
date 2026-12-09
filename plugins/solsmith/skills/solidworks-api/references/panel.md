@@ -43,6 +43,10 @@ is never closed: when its window is Not responding the tab only tells the user, 
 it stops trying and says so. An agent cut by such a fault (or by an overloaded API) is started once more and goes
 on from its saved files; when an agent ends for good, `close --under <its folder>` closes its hidden, saved
 documents (never one with a window or unsaved changes).
+Build order and models: `[[AGENT name | after: a, b | model: haiku]]` - an agent starts when the agents it
+names are done and gets their reports and folders; if one of them failed it does not start; a cycle or an unknown
+name never hangs the batch. Agents run on `agent_model` (settings.json, default sonnet) unless the line names a
+model; `agent_effort` sets their effort. The tab shows the tokens the agents used when they finish.
 Live check of all of this on a real SolidWorks (a minute, hidden documents only): `python live_worker_test.py`.
 The worker starts with the tab, or by hand: `pythonw swpanel_worker.py` (writes `~/.solidworks-api/swpanel/
 worker.json`: port + token, 127.0.0.1 only). Fast mode is on only while a command runs.

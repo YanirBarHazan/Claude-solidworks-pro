@@ -127,7 +127,12 @@ def test_flow_and_cards_render():
 
 def test_reply_markers_for_agents_and_images():
     text, items = ps.parse_agents("Splitting it:\n[[AGENT base]] Build a 120x80x6 plate\n[[AGENT lid]] Build the lid")
-    assert text == "Splitting it:" and items == [("base", "Build a 120x80x6 plate"), ("lid", "Build the lid")]
+    assert text == "Splitting it:" and items == [("base", "Build a 120x80x6 plate", {"after": [], "model": None}),
+                                                 ("lid", "Build the lid", {"after": [], "model": None})]
+    _, items = ps.parse_agents("[[AGENT frame | after: base, lid | model: Haiku]] Assemble\n"
+                               "[[AGENT x | model=gpt]] y")
+    assert items == [("frame", "Assemble", {"after": ["base", "lid"], "model": "haiku"}),
+                     ("x", "y", {"after": [], "model": None})]
     t, imgs = ps.parse_images('Done.\n[[IMAGE "C:/out/a.png"]]')
     assert t == "Done." and imgs == ["C:/out/a.png"]
 
@@ -199,3 +204,54 @@ def test_fault_words():
         assert ag.FAULT.search(t), t
     for t in ["SolidWorks is not open: open it first", "rebuild error in BASE", "API Error: 400 bad request"]:
         assert not ag.FAULT.search(t), t
+
+
+def ok_launch(log=None):
+    def launch(a):
+        if log is not None:
+            log.append((a.name, a.inputs))
+        gate = threading.Event()
+        gate.set()
+        return FakeProc(run_events(f"{a.name} built"), gate)
+    return launch
+
+
+def test_an_agent_waits_for_the_ones_it_builds_on_and_gets_their_reports():
+    q, log = queue.Queue(), []
+    m = ag.AgentManager(ok_launch(log), q, max_parallel=4)
+    m.add_batch([("frame", "assemble", {"after": ["base", "lid"]}), ("base", "b", {}), ("lid", "l", {})])
+    done = [p for k, p in drain(q, lambda k, p: k == "agents_done") if k == "agents_done"][0]
+    order = [n for n, _ in log]
+    assert order.index("frame") == 2 and {d["state"] for d in done} == {"done"}
+    assert "base built" in log[2][1] and "lid built" in log[2][1]
+
+
+def test_when_a_part_fails_what_builds_on_it_does_not_start():
+    q, started = queue.Queue(), []
+
+    def launch(a):
+        started.append(a.name)
+        gate = threading.Event()
+        gate.set()
+        return FakeProc(run_events("wall too thin [[NEED]] which wall?", ok=False), gate)
+    m = ag.AgentManager(launch, q)
+    m.add_batch([("base", "b", {}), ("frame", "f", {"after": ["base"]}), ("top", "t", {"after": ["frame"]})])
+    done = [p for k, p in drain(q, lambda k, p: k == "agents_done") if k == "agents_done"]
+    assert started == ["base"] and len(done) == 1
+    assert [a["state"] for a in done[0]] == ["failed"] * 3 and "base did not finish" in done[0][1]["text"]
+
+
+def test_a_cycle_or_an_unknown_name_never_hangs_the_batch():
+    q = queue.Queue()
+    m = ag.AgentManager(ok_launch(), q)
+    m.add_batch([("a", "x", {"after": ["b"]}), ("b", "y", {"after": ["a"]}), ("c", "z", {"after": ["nobody"]})])
+    done = [p for k, p in drain(q, lambda k, p: k == "agents_done") if k == "agents_done"][0]
+    st = {a["name"]: a["state"] for a in done}
+    assert st == {"a": "failed", "b": "failed", "c": "done"} and not m.active()
+
+
+def test_tokens_and_the_report_show_them():
+    assert ag.tokens({"input_tokens": 10, "cache_read_input_tokens": 5000, "output_tokens": 990}) == 6000
+    msg = ag.results_message([{"name": "n", "state": "done", "s": 3, "task": "t", "text": "x", "images": [],
+                               "need": None, "tokens": 6000}], "en")
+    assert "6k tokens" in msg

@@ -16,6 +16,8 @@ looking at their own document in SolidWorks. Nobody answers questions while you 
 - A command that answers `worker restarted` was cut by a stuck SolidWorks call, not by your work: check what it
   left (`card --doc PATH`), then try it once more. Save each part as soon as it is built: if you are cut off, the
   next attempt goes on from your saved files.
+- "Finished before you" in your task lists the agents you build on, with their folders: open their saved parts
+  from there (`--doc PATH`, insert as components); never rebuild or change their files.
 - Two failures at the same step: stop and end with `[[NEED]]` - what you tried and the error. No third attempt.
 - Build with the library (PartBuilder links every dimension to a global; {SKILL}\SKILL.md, only what you need).
 - Never guess a missing value. If you cannot go on without one, stop and end with `[[NEED]] the question`.

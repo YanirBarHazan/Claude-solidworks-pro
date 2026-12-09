@@ -108,6 +108,7 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "agent_done": "{name} סיים",
         "agent_failed": "{name} נכשל",
         "agents_report": "כל הסוכנים סיימו - Claude בודק ומאחד.",
+        "agents_tokens": "(הסוכנים השתמשו בכ-{k} אלף טוקנים)",
         "agents_max": "סוכנים במקביל: {n}",
         "agent_retry": "{name} נקטע בגלל תקלה ({why}) - ממשיך ממה שכבר נשמר, ניסיון {n}.",
         "wd_restart": "העובד של סולידוורקס הפסיק לענות - הפעלתי אותו מחדש.",
@@ -181,6 +182,7 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "agent_done": "{name} finished",
         "agent_failed": "{name} failed",
         "agents_report": "All agents have finished - Claude checks and brings it together.",
+        "agents_tokens": "(the agents used about {k}k tokens)",
         "agents_max": "Agents at a time: {n}",
         "agent_retry": "{name} was cut by a fault ({why}) - going on from what it saved, attempt {n}.",
         "wd_restart": "The SolidWorks worker stopped answering - I started it again.",
@@ -578,6 +580,8 @@ class Bridge:
         os.makedirs(conv, exist_ok=True)
         a.work = work
         prompt = (a.task + f"\n\nYour folder for files: {work}\nLanguage: {self.lang}")
+        if a.inputs:                # the agents it waits for: their reports and folders (open their parts there)
+            prompt += "\n\nFinished before you (use their files, do not rebuild them):\n" + a.inputs
         if a.attempt > 1:           # a retry after a fault: go on from what the first attempt saved
             have = sorted(f for f in os.listdir(work) if os.path.isfile(os.path.join(work, f)))[:40]
             prompt += (f"\n\nAttempt {a.attempt}: the previous attempt was cut by a fault outside your work "
@@ -588,8 +592,9 @@ class Bridge:
                "--append-system-prompt-file", os.path.join(AGENT, "AGENT_PROMPT.md"),
                "--permission-mode", "acceptEdits", "--allowedTools", *ALLOWED_TOOLS,
                "--disallowedTools", "PowerShell", "--tools", "Bash,Read,Write,Edit,Glob,Grep",
-               "--effort", self.set.get("effort", "medium"), "--add-dir", self.set["save_dir"]]
-        log(f"agent {a.id} {a.name!r} started")
+               "--effort", self.set.get("agent_effort") or self.set.get("effort", "medium"),
+               "--model", a.model or self.agent_model(), "--add-dir", self.set["save_dir"]]
+        log(f"agent {a.id} {a.name!r} started model={a.model or self.agent_model()} attempt={a.attempt}")
         return subprocess.Popen(cmd, cwd=conv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
                                 env=dict(os.environ, SWX_PRIORITY="low"),   # the user's own requests go first
@@ -603,8 +608,7 @@ class Bridge:
             self.mgr.clear_finished()
             self.ag = {}
         self.sys(self.t("agents_start", n=len(items), m=self.mgr.max))
-        for name, task in items:
-            self.mgr.add(name, task)
+        self.mgr.add_batch(items)
         try:
             w = start_worker()
             self.worker = w or self.worker
@@ -648,6 +652,12 @@ class Bridge:
                 self.q.put(("watchdog", (act, why)))
             except Exception as e:
                 log(f"watchdog: {e!r}"[:300])
+
+    def agent_model(self):
+        """The model background agents use unless the plan names one: a clear, bounded task (one part from full
+        values) does not need the strongest model, and costs a fraction of it (settings.json "agent_model")."""
+        m = str(self.set.get("agent_model") or "sonnet").lower()
+        return m if m in panel_steps.MODELS else "sonnet"
 
     def max_agents(self):
         n = self.set.get("max_agents", agentsmod.MAX_PARALLEL)
@@ -1092,7 +1102,8 @@ class Bridge:
                 self.sys(self.t("wd_give_up"))
         elif kind == "agents_done":
             self.agent_report = agentsmod.results_message(p, self.lang)
-            self.sys(self.t("agents_report"))
+            self.sys(self.t("agents_report") + " " + self.t("agents_tokens",
+                                                             k=sum(a.get("tokens", 0) for a in p) // 1000))
             self.flush_agent_report()
         elif kind == "pro" and p:
             self.pro_line = p

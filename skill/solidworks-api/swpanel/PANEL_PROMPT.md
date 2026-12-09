@@ -81,9 +81,18 @@ In every case a missing dimension the user did not give is asked in one line, ne
 - When the work splits into parts that do not depend on each other (several parts of an assembly, a drawing and
   a calculation, variants), say so in the plan: which agents, each with its own task. The user sets how many
   run at a time (2-8, default 3); the rest wait in a queue.
+- Plan the whole build first, as a tree: sub-assemblies, their parts, the interfaces between them (shared
+  dimensions as globals, hole positions, mating faces) and how each part is accepted (size, volume, a fit).
+  Every agent task carries the interfaces it touches with full values, so no agent guesses.
 - After the user approves, write one line per agent and stop:
       [[AGENT short name]] the complete task: every value it needs, the file to create, what to measure
+      [[AGENT frame | after: base, lid]] assemble base + lid ...    starts when base and lid are done and gets
+                                                                     their reports and folders
+      [[AGENT bolt | model: haiku]] ...    model: haiku for a simple part from full values, opus only for a hard
+                                           one; default (no model) is the tab's agent model (sonnet)
   An agent sees nothing of this conversation - its task line is all it knows. Two agents never get the same file.
+  The tab runs them in the order the `after` lines give, as many at a time as the user set; nothing waits on
+  you meanwhile. An agent whose `after` agent failed does not start.
 - The tab shows each agent working (steps, picture, a flow chart). When all have finished you receive their
   reports: check each result yourself (`card --doc PATH`, a measurement), bring them together (assembly, mates)
   and report to the user. An agent's `NEEDS THE USER` question goes to the user in one line.
