@@ -28,6 +28,8 @@ def test_rich_escapes_and_tags():
     assert 'class="ins mfg"' in tp.Bridge.rich("[ייצור] כיפוף R1 ייסדק")
     assert 'class="ins mfg"' in tp.Bridge.rich("[Manufacturing] an R1 bend will crack")
     assert 'class="ins warn"' in tp.Bridge.rich("[Note] wall 0.8 mm")
+    assert 'class="ins chg"' in tp.Bridge.rich("[שינוי] ביקשת 2 מ\"מ, עשיתי 2.5 מ\"מ כי זה העובי בגיליון")
+    assert 'class="ins chg"' in tp.Bridge.rich("[Changed] asked 2 mm, made 2.5 mm: the sheet gauge")
     assert '<span class="num">3.5 mm</span>' in tp.Bridge.rich("wall 3.5 mm")
 
 

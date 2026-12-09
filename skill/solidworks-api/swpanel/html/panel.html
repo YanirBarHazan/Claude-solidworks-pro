@@ -116,6 +116,7 @@
   .ins.why .tag { background: #2a2147; color: #c4b2ff; }
   .ins.warn .tag { background: #3b1518; color: #ff9a9f; }
   .ins.asm .tag { background: #2c313b; color: #c4cad4; }
+  .ins.chg .tag { background: #1b2a55; color: #a9c0ff; }
 
   .card { margin-top: 8px; }
   .card button { font-size: 12px; padding: 5px 14px; margin-left: 6px; border-radius: 7px; cursor: pointer; }
@@ -156,8 +157,13 @@
   .st.now .ico .spin { width: 7px; height: 7px; border-width: 1.5px; vertical-align: 1px; }
   .st.more { color: #7a8291; font-size: 11px; }
   #bnote { font-size: 11px; color: #7a8291; padding: 0 11px 8px 11px; line-height: 1.45; }
-  /* after a reply: "5 steps · 14 s" - click to see them */
-  .trace { font-size: 11px; color: #a1a9b6; cursor: pointer; margin: -8px 32px 12px 0; }
+  /* after a reply: "5 steps · 14 s · 2 to check" (click to see them), then copy / good / not good */
+  .tracerow { margin: -8px 32px 12px 0; overflow: hidden; }
+  .trace { font-size: 11px; color: #a1a9b6; cursor: pointer; }
+  .acts { float: left; }
+  .acts button { background: transparent; border: 0; color: #7a8291; cursor: pointer; font-size: 11px; width: 24px;
+                 height: 20px; border-radius: 5px; padding: 0; }
+  .acts button:hover { color: #e8ebf0; background: #22262e; }
   .trace:before { content: "\2713"; color: #3ecf8e; margin-left: 5px; }
   .trace:hover { color: #e8ebf0; }
   .trace-list { margin: -6px 32px 12px 0; padding: 5px 9px; border: 1px solid #2c313b; border-radius: 8px;
@@ -235,7 +241,8 @@
   body.ltr .st .ico { margin-left: 0; margin-right: 7px; }
   body.ltr #bhead .spin { margin-left: 0; margin-right: 8px; }
   body.ltr #bhead .bn, body.ltr #elapsed { margin-left: 0; margin-right: 8px; }
-  body.ltr .trace, body.ltr .trace-list { margin-right: 0; margin-left: 32px; }
+  body.ltr .tracerow, body.ltr .trace-list { margin-right: 0; margin-left: 32px; }
+  body.ltr .acts { float: right; }
   body.ltr .trace:before { margin-left: 0; margin-right: 5px; }
   body.ltr .pro { margin: 0 0 14px 32px; }
   body.ltr .pro-badge { margin-left: 0; margin-right: 7px; }
@@ -385,6 +392,14 @@
       n = byId('steps').getElementsByClassName('st').length - byId('steps').getElementsByClassName('more').length;
       byId('bn').innerText = n > 0 ? L[cur].stepn + n : '';
     }
+  }
+  // copy the last reply (IE11: window.clipboardData; elsewhere the async clipboard)
+  function copyLast() {
+    var m = byId('chat').getElementsByClassName('ai'), t;
+    if (!m.length) { return; }
+    t = m[m.length - 1].getElementsByClassName('msg')[0].innerText;
+    if (window.clipboardData) { window.clipboardData.setData('Text', t); }
+    else if (navigator.clipboard) { navigator.clipboard.writeText(t); }
   }
   function tog(el) { var n = el.nextSibling; if (n) { n.style.display = n.style.display == 'none' ? 'block' : 'none'; } }
   function menu(on) { byId('menu').style.display = on ? 'block' : 'none'; }

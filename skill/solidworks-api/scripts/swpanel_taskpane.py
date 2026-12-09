@@ -73,6 +73,11 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "lang_set": "עברית",
         "trace": "{n} שלבים · {s:.0f} שנ'",
         "trace_tokens": " · {k:.0f}K טוקנים",
+        "warn_n": "{n} לבדיקה",
+        "fb_up": "טוב",
+        "fb_down": "לא טוב",
+        "copy": "העתק",
+        "fb_thanks": "תודה, נשמר אצלך במחשב בלבד.",
         "more": "+{n} שלבים קודמים",
         "plan_head": "תוכנית",
         "plan_all_btn": "בצע הכל",
@@ -141,6 +146,11 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "lang_set": "English",
         "trace": "{n} steps · {s:.0f} s",
         "trace_tokens": " · {k:.0f}K tokens",
+        "warn_n": "{n} to check",
+        "fb_up": "Good",
+        "fb_down": "Not good",
+        "copy": "Copy",
+        "fb_thanks": "Thanks, kept on this PC only.",
         "more": "+{n} earlier steps",
         "plan_head": "PLAN",
         "plan_all_btn": "Do it all",
@@ -501,8 +511,9 @@ class Bridge:
         chat.scrollTop = chat.scrollHeight
 
     # engineering insight lines Claude starts with a tag (PANEL_PROMPT.md) -> coloured cards in panel.html
-    INSIGHTS = {"ייצור": "mfg", "ייעול": "opt", "למה": "why", "שים לב": "warn", "הנחה": "asm",
-                "Manufacturing": "mfg", "Optimise": "opt", "Why": "why", "Note": "warn", "Assumption": "asm"}
+    INSIGHTS = {"ייצור": "mfg", "ייעול": "opt", "למה": "why", "שים לב": "warn", "הנחה": "asm", "שינוי": "chg",
+                "Manufacturing": "mfg", "Optimise": "opt", "Why": "why", "Note": "warn", "Assumption": "asm",
+                "Changed": "chg"}
     UNITS = r"(?:mm³|mm²|mm|מ&quot;מ|ס&quot;מ|cm|m|kg|ק&quot;ג|gr|g|גרם|°|N·m|Nm|N|MPa|GPa|%|₪|\$|s|שנ'|min|דק')"
 
     @classmethod
@@ -649,16 +660,23 @@ class Bridge:
         self.el("steps").innerHTML = html_
 
     def trace(self, p):
-        """Under the reply: "5 steps · 14 s · 12K tokens"; a click opens the steps."""
+        """Under the reply: "5 steps · 14 s · 12K tokens · 2 to check", copy and thumbs; a click opens the steps."""
+        import re
         u = p.get("usage") or {}
         k = (u.get("input_tokens", 0) + u.get("output_tokens", 0) + u.get("cache_creation_input_tokens", 0)) / 1000
         line = self.t("trace", n=len(self.steps), s=p["s"]) + (self.t("trace_tokens", k=k) if k >= 1 else "")
         if p.get("denied"):
             line += " · " + self.t("denied", n=p["denied"])
+        warns = len(re.findall(r"^\s*\[(?:שים לב|Note)\]", self.last_reply or "", re.M))
+        if warns:
+            line += " · " + self.t("warn_n", n=warns)
         mark = {"done": "&#10003;", "fail": "&#10007;", "now": "&#10003;"}
         items = "".join(f'<div class="st {"fail" if s["state"] == "fail" else "done"}"><span class="ico">'
                         f'{mark[s["state"]]}</span>{esc(s["label"])}</div>' for s in self.steps)
-        self.add(f'<div class="trace" onclick="tog(this)">{esc(line)}</div>'
+        acts = (f'<span class="acts"><button onclick="copyLast()" title="{esc(self.t("copy"))}"><i class="ic">&#xE8C8;</i></button>'
+                f'<button onclick="act(\'fb:up\')" title="{esc(self.t("fb_up"))}"><i class="ic">&#xE8E1;</i></button>'
+                f'<button onclick="act(\'fb:down\')" title="{esc(self.t("fb_down"))}"><i class="ic">&#xE8E0;</i></button></span>')
+        self.add(f'<div class="tracerow">{acts}<span class="trace" onclick="tog(this.parentNode)">{esc(line)}</span></div>'
                  f'<div class="trace-list" style="display:none">{items}</div>')
         self.steps = []
 
@@ -932,6 +950,10 @@ class Bridge:
                 os.startfile(pro_license.PLANS_URL)
             except Exception as e:
                 log(f"pro link failed: {e!r}"[:200])
+        elif flag in ("fb:up", "fb:down"):
+            # a thumb under a reply: kept in the local chat log only (nothing is sent anywhere)
+            self.chatlog("feedback", flag[3:] + " | " + (self.last_request or "")[:200])
+            self.sys(self.t("fb_thanks"))
         elif flag == "intro_seen":
             self.set["intro_seen"] = installed_version()     # the short tour plays once
             self.save_settings()

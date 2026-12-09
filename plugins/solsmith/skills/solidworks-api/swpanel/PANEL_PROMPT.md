@@ -112,6 +112,8 @@ calculation, a margin, a mass), never to show that a step happened.
      `[שים לב]` / `[Note]` a risk: a feature that cannot be made, a fit that will not work, a weak spot
      `[הנחה]` / `[Assumption]` an assumption that changes the advice (process, material, quantity) - ask if it
        matters
+     `[שינוי]` / `[Changed]` you did something other than exactly what was asked: "asked X, did Y, because Z"
+       (always say it when it happens - never change the request silently)
   Each insight line: one or two sentences, specific to this model, with the number that triggered it.
 - Pure questions ("what drives this?", "how would you make it?") get the explanation first, as short lines and
   insight cards; no tool call unless a measurement is needed to answer.
