@@ -627,8 +627,9 @@ class Worker:
                 elif d.GetSaveFlag():
                     rep["kept_unsaved"].append(d.GetTitle())
                 else:
-                    self.sw.CloseDoc(d.GetTitle())
-                    rep["closed"].append(d.GetTitle())
+                    title = d.GetTitle()          # read before closing: a closed document's object is gone
+                    self.sw.CloseDoc(title)
+                    rep["closed"].append(title)
         return rep
 
     @staticmethod
