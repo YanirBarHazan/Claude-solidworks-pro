@@ -163,6 +163,9 @@
           border-radius: 50%; animation: rot .9s linear infinite; vertical-align: -1px; }
   #bhead .spin { margin-left: 8px; }
   @keyframes rot { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+  /* live lines: the document of this request, what runs in SolidWorks now, last reply, tokens */
+  #live { border-top: 1px solid #2c313b; padding: 5px 11px; font-size: 11.5px; color: #a1a9b6; line-height: 1.5; }
+  #live:empty { display: none; }
   #steps { border-top: 1px solid #2c313b; padding: 6px 11px 4px 11px; }
   #steps:empty { display: none; }
   .st { font-size: 12px; color: #a1a9b6; padding: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -500,6 +503,7 @@
 <div id="busy">
   <div id="bhead"><span class="spin"></span><span class="bt" id="wk">עובד על הבקשה</span><span class="bn" id="bn"></span>
     <span id="elapsed">0:00</span><button id="bstop" onclick="act('stop')">עצור</button></div>
+  <div id="live"></div>
   <div id="steps"></div>
   <div id="bnote">אפשר להמשיך לעבוד בסולידוורקס. החלונית לא תקפוץ קדימה; אם אצטרך תשובה, היא תחכה כאן.</div>
 </div>

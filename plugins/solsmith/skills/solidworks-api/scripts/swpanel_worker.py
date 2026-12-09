@@ -35,6 +35,7 @@ import sw_common as c  # noqa: E402
 import swcad  # noqa: E402
 import scriptcheck  # noqa: E402
 import swctl  # noqa: E402
+import swauto  # noqa: E402
 from sw_common import T  # noqa: E402
 
 MM = 1000.0
@@ -616,18 +617,28 @@ class Worker:
         """run SCRIPT [--background] [--timeout S]. The script can be stopped (swctl): at its next Python step
         it raises swctl.Cancelled; stopped() then closes what it left open and lists what it built."""
         background = "--background" in args
+        doc_path = None
+        if "--doc" in args[:-1]:                 # the document this job belongs to (the tab binds each request)
+            i = args.index("--doc")
+            doc_path, args = args[i + 1], args[:i] + args[i + 2:]
         path = Worker.script_path(args)          # --timeout S is read by execute() (run_timeout)
         path = os.path.abspath(path) if path else ""
         if not (path.lower().endswith(".py") and os.path.isfile(path)):   # only a Python file on disk, nothing else
             raise ValueError(f"run: not a .py file: {path}")
-        ns = {"__name__": "__main__", "__file__": path, "sw": self.sw, "c": c, "swcad": swcad,
-              "PartBuilder": swcad.PartBuilder, "T": T, "step": swctl.step}
-        try:
-            ns["doc"] = self.active()
-        except RuntimeError:
-            ns["doc"] = None
         with open(path, encoding="utf-8-sig") as f:          # -sig: a file saved with a BOM still runs
             source = f.read()
+        try:
+            doc = self.target(["--doc", doc_path])[0] if doc_path else self.active()
+        except RuntimeError:
+            doc = None
+        # objects that cannot fall into the early / late binding traps (swauto.py); `# swauto: off` = raw objects
+        if swauto.enabled(source) and getattr(c, "swmod", None) is not None:
+            sw, doc = swauto.Auto(self.sw, "ISldWorks"), (swauto.Auto(doc, "IModelDoc2") if doc is not None else None)
+            tt = lambda obj, iface, mod=None: swauto.Auto(obj, iface, mod) if obj is not None else None  # noqa: E731
+        else:
+            sw, tt = self.sw, T
+        ns = {"__name__": "__main__", "__file__": path, "sw": sw, "doc": doc, "c": c, "swcad": swcad,
+              "PartBuilder": swcad.PartBuilder, "T": tt, "step": swctl.step}
         scriptcheck.precheck(source, path)       # typos in library calls / syntax: refused before SolidWorks moves
         code = compile(source, path, "exec")
         self._before = self.mark()
@@ -673,7 +684,7 @@ class Worker:
         """The script of `run [--background] [--timeout S] SCRIPT` (options in any order)."""
         i = 0
         while i < len(args):
-            if args[i] == "--timeout":
+            if args[i] in ("--timeout", "--doc"):
                 i += 2
             elif args[i].startswith("--"):
                 i += 1

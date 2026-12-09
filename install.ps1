@@ -111,6 +111,16 @@ if (-not $same) {
     New-Item -ItemType Directory -Force (Split-Path $SkillDir) | Out-Null
     Copy-Item $src $SkillDir -Recurse
 }
+# which commit this copy came from: the tab's update check offers a newer main even when VERSION was not raised
+if (-not $same -and -not ($PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot "skill\solidworks-api\SKILL.md")))) {
+    $sha = ""
+    try {
+        $sha = (Invoke-RestMethod -UseBasicParsing -Headers @{ Accept = "application/vnd.github.sha" } `
+            "https://api.github.com/repos/$repo/commits/$Ref").ToString().Trim()
+    } catch { }
+    @{ ref = $Ref; sha = $sha; time = (Get-Date -Format "yyyy-MM-dd HH:mm") } | ConvertTo-Json |
+        Set-Content -Encoding UTF8 (Join-Path $SkillDir "INSTALLED_REF.json")
+}
 $ver = (Get-Content (Join-Path $SkillDir "VERSION") -ErrorAction SilentlyContinue | Select-Object -First 1)
 Step $true "skill $ver -> $SkillDir"
 
