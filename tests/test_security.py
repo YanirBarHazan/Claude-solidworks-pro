@@ -98,3 +98,26 @@ def test_privacy_card_text_is_complete():
         assert len(lines) == len(tp.TXT["he"]["privacy_lines"]) == 6
         joined = " ".join(lines)
         assert "Anthropic" in joined and "GitHub" in joined     # says plainly who receives what
+
+
+def test_pro_update_waits_for_the_users_ok(tmp_path, monkeypatch):
+    """First install is written at once; a newer bundle is set aside until apply_pending()."""
+    monkeypatch.setattr(pro_license, "PRO_DIR", tmp_path / "pro")
+    monkeypatch.setattr(pro_license, "PENDING_DIR", tmp_path / "pro.pending")
+    monkeypatch.setattr(pro_license, "save", lambda cfg: None)
+    monkeypatch.setattr(pro_license, "BUNDLE_PUBKEY", "")
+    monkeypatch.setattr(pro_license, "_bundle_damaged", lambda: False, raising=False)
+    served = {}
+    monkeypatch.setattr(pro_license, "_post", lambda path, body, timeout=10: (200, served["r"]))
+    cfg = {"key": "K"}
+    served["r"] = {"version": "v1", "files": {"PRO.md": "# Pro 1\n", "dfm/a.py": "x = 1\n"}}
+    assert pro_license.sync_bundle(cfg) == "updated"
+    assert (tmp_path / "pro" / "dfm" / "a.py").read_text() == "x = 1\n"
+    served["r"] = {"version": "v2", "files": {"PRO.md": "# Pro 1\n", "dfm/a.py": "x = 2\n", "new.py": "y = 1\n"}}
+    assert pro_license.sync_bundle(cfg) == "pending"
+    assert (tmp_path / "pro" / "dfm" / "a.py").read_text() == "x = 1\n"        # nothing changed yet
+    up = pro_license.pending_update(cfg)
+    assert up["version"] == "v2" and up["changed"] == ["dfm/a.py"] and up["added"] == ["new.py"]
+    assert pro_license.apply_pending(cfg) == "updated"
+    assert (tmp_path / "pro" / "dfm" / "a.py").read_text() == "x = 2\n" and cfg["bundle_version"] == "v2"
+    assert pro_license.pending_update(cfg) is None and pro_license.apply_pending(cfg) == "none"

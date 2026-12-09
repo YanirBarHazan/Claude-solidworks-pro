@@ -86,8 +86,10 @@ GitHub Actions workflow that attaches a ZIP, `SHA256SUMS.txt` and a Sigstore bui
 (`gh attestation verify`). Installing by tag or commit pins the exact code that was reviewed.
 
 **Updates.** The tab only *offers* an update, with the first points of the release notes and links to the full
-notes and to GitHub's compare view of the exact code changes; nothing changes until the user clicks. Exception
-today: Pro modules refresh from the licence server at the start of a conversation (signed, see above). The update runs the installer of that release tag.
+notes and to GitHub's compare view of the exact code changes; nothing changes until the user clicks. Pro
+modules work the same way: a newer Pro bundle is downloaded, its signature checked, and kept aside
+(`skill/pro.pending`) until the user clicks Update in the tab; only the first install after buying Pro and the
+repair of a damaged copy are written at once. The update runs the installer of that release tag.
 Policy `update_check: false` turns the check off entirely for centrally managed PCs.
 
 **Licence server.** Keys are stored only as SHA-256 hashes; offline tokens are HMAC-signed and bound to one PC;

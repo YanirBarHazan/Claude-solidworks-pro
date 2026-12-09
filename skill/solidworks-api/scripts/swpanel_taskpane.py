@@ -112,6 +112,8 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "pro_fail": "לא הצלחתי להתחבר לשרת: {e}",
         "pro_wait": "ממתין לתשלום של {m} · Pro ייפתח כאן אוטומטית",
         "pro_done": "Pro פעיל במחשב הזה ✓ (עד {d}). כל יכולות ה-Pro זמינות עכשיו.",
+        "pro_update_q": "עדכון ל-Pro מוכן ונבדק ({n} קבצים השתנו). להתקין?",
+        "pro_updated": "יכולות ה-Pro עודכנו.",
         "pro_expired": "לא הגיע תשלום עם {m} תוך 48 שעות. אפשר להתחיל שוב מ\"שדרג ל-Pro\".",
         "update_btn": "עדכן עכשיו",
         "later_btn": "לא עכשיו",
@@ -192,6 +194,8 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "pro_fail": "Could not reach the server: {e}",
         "pro_wait": "Waiting for the payment of {m} · Pro turns on here by itself",
         "pro_done": "Pro is active on this PC ✓ (until {d}). All Pro features are available now.",
+        "pro_update_q": "A Pro update is ready and verified ({n} files changed). Install it?",
+        "pro_updated": "Pro features updated.",
         "pro_expired": "No payment with {m} arrived within 48 hours. Start again from \"Upgrade to Pro\".",
         "update_btn": "Update now",
         "later_btn": "Not now",
@@ -511,6 +515,7 @@ class Bridge:
         self.steps = []                 # this turn: [{"id", "label", "state": now / done / fail, "raw"}]
         self.update_info = None
         self.pro_line, self.pro_card_due = None, False
+        self._pro_asked = None          # the Pro update version already offered in this tab session
         # inject.json lets a local script type into the tab (live tests). Off unless a developer turns it on
         # (SWPANEL_TEST_HOOKS=1) or a policy allows it: otherwise any program could put words in the user's mouth.
         self.test_hooks = os.environ.get("SWPANEL_TEST_HOOKS") == "1" or policy.allowed("test_hooks")
@@ -813,6 +818,26 @@ class Bridge:
                  f'<button class="ghost" onclick="act(\'pro_plans\')">{esc(self.t("pro_plans"))}</button>'
                  '</div></div>')
 
+    def pro_update_card(self):
+        """A newer Pro bundle was downloaded and verified (pro_license.sync_bundle): ask before it replaces the
+        installed one. Once per version; "Later" asks again at the next start."""
+        try:
+            import pro_license
+            up = pro_license.pending_update()
+        except Exception as e:
+            log(f"pro update check failed: {e!r}"[:200])
+            return
+        if not up or self._pro_asked == up["version"]:
+            return
+        self._pro_asked = up["version"]
+        names = sorted({os.path.splitext(os.path.basename(x))[0] for x in up["changed"] + up["added"]
+                        if x.endswith((".py", ".md"))})
+        text = self.t("pro_update_q", n=len(up["changed"]) + len(up["added"]))
+        if names:
+            text += "\n" + "\n".join("- " + x for x in names[:8]) + ("\n- ..." if len(names) > 8 else "")
+        self.bubble(text, card=self.card([("pro_apply", self.t("update_btn"), "ok"),
+                                          ("pro_later", self.t("later_btn"), "no")]))
+
     def privacy_card(self):
         """First start (and menu > Privacy & security): what runs where and what leaves the PC, in plain words.
         docs/security/README.md says the same at length; keep the two in step."""
@@ -988,6 +1013,16 @@ class Bridge:
                 os.startfile(pro_license.PLANS_URL)
             except Exception as e:
                 log(f"pro link failed: {e!r}"[:200])
+        elif flag == "pro_apply":
+            try:
+                import pro_license
+                r = pro_license.apply_pending()
+            except Exception as e:
+                r = f"error {e!r}"[:200]
+            log(f"pro update: {r}")
+            self.sys(self.t("pro_updated") if r == "updated" else r)
+        elif flag == "pro_later":
+            self.sys(self.t("later_ok"))
         elif flag == "privacy":
             self.privacy_card()
         elif flag == "privacy_ok":
@@ -1091,6 +1126,7 @@ class Bridge:
         elif kind == "pro" and p:
             self.pro_line = p
             log(p[:80])
+            self.pro_update_card()
         elif kind == "claim":
             st = p.get("status")
             if st == "done":

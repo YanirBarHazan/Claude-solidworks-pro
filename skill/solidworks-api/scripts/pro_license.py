@@ -6,6 +6,7 @@
     python pro_license.py banner            # one line for Claude at the start of a conversation (3 s max)
     python pro_license.py buy you@mail.com  # keyless: ask Pro for THIS PC, pay with that email, it turns on by itself
     python pro_license.py claim             # look once whether the payment arrived (the tab polls this)
+    python pro_license.py apply-update      # the user's OK: a downloaded, verified Pro update replaces the old one
 
 Keyless activation: the customer never sees a key. `buy` (or the tab's "Upgrade to Pro") registers this PC with the
 email the customer pays with; the payment binds the licence to the PC and the key arrives here only (never printed).
@@ -268,8 +269,56 @@ def _bundle_damaged() -> bool:
         return True
 
 
+PENDING_DIR = PRO_DIR.with_name("pro.pending")   # a verified newer bundle, waiting for the user's OK
+
+
 def remove_bundle() -> None:
     shutil.rmtree(PRO_DIR, ignore_errors=True)
+    shutil.rmtree(PENDING_DIR, ignore_errors=True)
+
+
+def _write_bundle(folder: Path, files: dict) -> None:
+    shutil.rmtree(folder, ignore_errors=True)
+    for rel, text in files.items():
+        dest = (folder / rel).resolve()
+        if folder.resolve() not in dest.parents:       # never write outside the bundle folder
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        # newline="": the server sends CRLF and text mode made it CR CR LF, which breaks every backslash line
+        # continuation (2026-12-08: pro/drawing_read.py did not compile on Windows)
+        dest.write_text(text.replace("\r\n", "\n"), encoding="utf-8", newline="")
+
+
+def _files_of(folder: Path) -> dict:
+    out = {}
+    if folder.is_dir():
+        for p in folder.rglob("*"):
+            if p.is_file() and "__pycache__" not in p.parts:
+                out[p.relative_to(folder).as_posix()] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return out
+
+
+def pending_update(cfg: dict | None = None) -> dict | None:
+    """A Pro update downloaded and verified but not applied: {'version', 'changed': [...], 'added', 'removed'}."""
+    cfg = cfg if cfg is not None else load()
+    if not cfg.get("bundle_pending") or not (PENDING_DIR / "PRO.md").exists():
+        return None
+    old, new = _files_of(PRO_DIR), _files_of(PENDING_DIR)
+    return {"version": cfg["bundle_pending"],
+            "changed": sorted(k for k in new if k in old and new[k] != old[k]),
+            "added": sorted(k for k in new if k not in old), "removed": sorted(k for k in old if k not in new)}
+
+
+def apply_pending(cfg: dict | None = None) -> str:
+    """The user said yes: the waiting Pro bundle replaces the installed one. -> 'updated' | 'none'."""
+    cfg = cfg if cfg is not None else load()
+    if not pending_update(cfg):
+        return "none"
+    shutil.rmtree(PRO_DIR, ignore_errors=True)
+    PENDING_DIR.rename(PRO_DIR)
+    cfg["bundle_version"] = cfg.pop("bundle_pending")
+    save(cfg)
+    return "updated"
 
 
 def bundle_problem(r: dict, pubkey: str | None = None) -> str | None:
@@ -299,8 +348,13 @@ def bundle_problem(r: dict, pubkey: str | None = None) -> str | None:
 
 
 def sync_bundle(cfg: dict, timeout: float = 20) -> str:
-    """Downloads the Pro bundle when the server has a newer one. Returns 'updated' / 'current' / an error."""
-    have = cfg.get("bundle_version") if (PRO_DIR / "PRO.md").exists() and not _bundle_damaged() else None
+    """Pro code changes on this PC only with the user's OK. The first install (the user just bought Pro) and a repair
+    of a damaged copy are written at once -> 'updated'. A newer version is downloaded, verified and kept aside in
+    pro.pending -> 'pending'; the tab asks, and apply_pending() puts it in place. 'current' / an error otherwise."""
+    installed = (PRO_DIR / "PRO.md").exists() and not _bundle_damaged()
+    have = cfg.get("bundle_version") if installed else None
+    if installed and cfg.get("bundle_pending") and (PENDING_DIR / "PRO.md").exists():
+        have = cfg["bundle_pending"]                   # already waiting: nothing more to fetch unless it changed again
     status, r = _post("/v1/bundle", {"key": cfg["key"], "device_id": device_id(cfg), "have": have},
                       timeout=timeout)
     if status != 200:
@@ -308,23 +362,21 @@ def sync_bundle(cfg: dict, timeout: float = 20) -> str:
             remove_bundle()
         return r.get("error") or f"http_{status}"
     if r.get("current"):
-        return "current"
+        return "pending" if have and have == cfg.get("bundle_pending") else "current"
     why = bundle_problem(r)
     if why:
         return why                                     # keep what is installed; write nothing that was not signed
+    if installed:                                      # a newer version: set aside until the user says yes
+        _write_bundle(PENDING_DIR, r["files"])
+        cfg["bundle_pending"] = r["version"]
+        save(cfg)
+        return "pending"
     tmp = PRO_DIR.with_name("pro.new")
-    shutil.rmtree(tmp, ignore_errors=True)
-    for rel, text in r["files"].items():
-        dest = (tmp / rel).resolve()
-        if tmp.resolve() not in dest.parents:          # never write outside the bundle folder
-            continue
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        # newline="": the server sends CRLF and text mode made it CR CR LF, which breaks every backslash line
-        # continuation (2026-12-08: pro/drawing_read.py did not compile on Windows)
-        dest.write_text(text.replace("\r\n", "\n"), encoding="utf-8", newline="")
+    _write_bundle(tmp, r["files"])
     remove_bundle()
     tmp.rename(PRO_DIR)
     cfg["bundle_version"] = r["version"]
+    cfg.pop("bundle_pending", None)
     save(cfg)
     return "updated"
 
@@ -398,7 +450,7 @@ def deactivate() -> int:
     claude = shutil.which("claude")
     if claude:
         subprocess.run([claude, "mcp", "remove", "--scope", "user", "swpro"], capture_output=True)
-    for k in ("key", "token", "last_state", "bundle_version"):
+    for k in ("key", "token", "last_state", "bundle_version", "bundle_pending"):
         cfg.pop(k, None)
     remove_bundle()
     save(cfg)
@@ -431,7 +483,9 @@ def banner(timeout: float = 3) -> str:
             note = ""
             if r.get("source") == "online":
                 try:
-                    note = f", features {sync_bundle(cfg, timeout=15)}"
+                    st = sync_bundle(cfg, timeout=15)
+                    note = (", a Pro update is waiting for the user's OK in the tab (never apply it yourself)"
+                            if st == "pending" else f", features {st}")
                 except (urllib.error.URLError, OSError):
                     note = ", features not refreshed (offline)"
             if r.get("state") == "grace":
@@ -450,6 +504,9 @@ def main(argv: list[str]) -> int:
         return deactivate()
     if len(argv) >= 2 and argv[0] == "buy":
         return buy(argv[1])
+    if argv[:1] == ["apply-update"]:                  # the user's OK for a waiting Pro update (the tab asks)
+        print(apply_pending())
+        return 0
     if argv[:1] == ["claim"]:
         print(claim_poll()["status"])
         return 0
