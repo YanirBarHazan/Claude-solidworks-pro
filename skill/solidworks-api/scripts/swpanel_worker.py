@@ -503,6 +503,47 @@ class Worker:
                              "shows the parts turn as designed")
         return out
 
+    # ---------- acceptance gate (read-only) ----------
+    def gate(self, args):
+        """gate --plan PLAN.json [--only NAME|assembly] [--lang he|en]: every part and the assembly of a build plan
+        measured and judged against its accept values (buildplan.py). Missing files fail; checks that did not run
+        are 'not checked'."""
+        import buildplan
+        o = self._opts(args, ("--plan", "--only", "--lang"))
+        if not o.get("--plan"):
+            raise ValueError("gate: --plan PLAN.json")
+        plan = buildplan.load(o["--plan"])
+        only, lang = o.get("--only"), o.get("--lang", "he")
+        rows = []
+        parts = plan.get("parts") or {}
+        for k, (name, p) in enumerate(parts.items()):
+            if only and only != name:
+                continue
+            swctl.step(f"measuring {name}", k + 1, len(parts))
+            path = buildplan.path_of(plan, p.get("file", ""))
+            if not os.path.exists(path):
+                rows += buildplan.judge_part(name, p.get("accept") or {}, None, None)
+                continue
+            doc, _ = self.target(["--doc", path])
+            rows += buildplan.judge_part(name, p.get("accept") or {}, self.size(doc) or {}, self.errors(doc))
+        asm = plan.get("assembly")
+        if asm and only in (None, "assembly"):
+            path = buildplan.path_of(plan, asm.get("file", ""))
+            acc = asm.get("accept") or {}
+            if not os.path.exists(path):
+                rows += buildplan.judge_assembly(acc, None)
+            else:
+                a = ["--doc", path]
+                if "interference" in acc:
+                    a.append("--interference")
+                mo = acc.get("motion")
+                if mo:
+                    a += ["--motion", mo["spec"], "--axis", str(mo.get("axis", "z")),
+                          "--angles", ",".join(str(x) for x in mo.get("angles", (15, 40)))]
+                rows += buildplan.judge_assembly(acc, self.asm_check(a))
+        return {"verdict": buildplan.verdict(rows), "rows": rows, "card": buildplan.card(rows, lang),
+                "problems": buildplan.validate(plan)}
+
     # ---------- pre-release check and BOM (read-only) ----------
     @staticmethod
     def _opts(rest, names):

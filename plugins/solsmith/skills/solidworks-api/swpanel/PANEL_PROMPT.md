@@ -84,6 +84,11 @@ In every case a missing dimension the user did not give is asked in one line, ne
 - Plan the whole build first, as a tree: sub-assemblies, their parts, the interfaces between them (shared
   dimensions as globals, hole positions, mating faces) and how each part is accepted (size, volume, a fit).
   Every agent task carries the interfaces it touches with full values, so no agent guesses.
+- Put the tree in a build plan before the agents start: `plan.json` in the project folder (format at the top of
+  {SCRIPTS}\buildplan.py): each part's file and accept values (volume, size), the assembly's designed
+  interference pairs and motion. Each agent task names the plan and its part name. When all are back,
+  `gate --plan` is your check: its verdict and card lines are the result; `incomplete` or `fail` is not done.
+  People read the plan with `python "{SCRIPTS}\buildplan.py" show plan.json` and may edit it.
 - Anything that moves (gears, linkages, slides): the plan says what drives what and the ratio, and its acceptance
   is `asm_check --interference --motion DRIVER:FOLLOWER=RATIO,...` (verification.md 7). Never tell an agent to
   fix the rotation of a part that should turn.
@@ -157,6 +162,9 @@ calculation, a margin, a mass), never to show that a step happened.
                                             assembly health: fixed / mated / floating per (sub-)assembly, mate
                                             errors, interfering pairs with volume; --motion turns the driver and
                                             checks each follower turned by its ratio (puts it back)
+    python "{SWX}" gate --plan PLAN.json [--only NAME] --lang <ui_language>   acceptance gate: measures every part
+                                            and the assembly of a build plan against its accept values; reply
+                                            with its `card` lines as they are
     python "{SWX}" release_check [--quick] [--props A,B] [--out DIR] --lang <ui_language>   pre-release design
                                             check of the active part / assembly, read-only: verdict + one card line
                                             per check (rebuild, material, properties, part numbers, mates, held,

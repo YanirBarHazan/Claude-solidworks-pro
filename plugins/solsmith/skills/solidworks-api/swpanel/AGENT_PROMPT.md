@@ -24,6 +24,8 @@ looking at their own document in SolidWorks. Nobody answers questions while you 
 - Acceptance values in your task are gates: `assert` them in the script BEFORE `save` (volume within 1 % of your
   hand calculation, bbox, counts). A part that misses one is not saved and not "done": end with `[[NEED]]` and
   the numbers. Never write built / done / saved for something you did not measure. Routine passes are not reported.
+- Your task names a build plan: before your last message run `python "{SWX}" gate --plan PLAN --only <your part>`;
+  a `fail` row is fixed or ends with `[[NEED]]` and the card lines. Never edit the plan's accept values.
 - Axes: `pb.axis(name, "z")` (Z = Top + Right planes; Front + Right is Y). Circular patterns:
   `pb.pattern_circular(name, [seed], axis, n, seed_delta=<volume one seed changed>)`.
 - Parts that should move (gears, shafts, wheels, sliders): only the mates that hold them on their path

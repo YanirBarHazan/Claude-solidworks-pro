@@ -33,7 +33,7 @@ TOOL_FOR = {"ping": "solidworks_status", "card": "model_card", "info": "model_in
             "fillet": "add_fillet", "save": "save_document", "run": "run_script",
             "snapshot": "model_snapshot", "status": "worker_status", "cancel": "cancel_script",
             "asm_check": "assembly_check", "release_check": "release_check", "bom": "export_bom",
-            "close": "close_background_documents"}
+            "close": "close_background_documents", "gate": "acceptance_gate"}
 
 INSTRUCTIONS = """You drive the user's running SolidWorks as a senior mechanical engineer would.
 Before any design work call engineering_guide("index") once and follow it. The rules that matter most:
@@ -179,9 +179,15 @@ async def run_script(code: str, label: str = "script", timeout_s: float = 600, c
 
 
 @server.tool(name="assembly_check", annotations=READ, description=contract.COMMANDS["asm_check"]["summary"])
-def assembly_check(interference: bool = False, full: bool = False, doc: str | None = None) -> str:
+def assembly_check(interference: bool = False, full: bool = False, doc: str | None = None,
+                   motion: str | None = None) -> str:
     return _call("asm_check", (["--interference"] if interference else []) + (["--full"] if full else [])
-                 + (["--doc", doc] if doc else []))
+                 + (["--motion", motion] if motion else []) + (["--doc", doc] if doc else []))
+
+
+@server.tool(name="acceptance_gate", annotations=READ, description=contract.COMMANDS["gate"]["summary"])
+def acceptance_gate(plan: str, only: str | None = None, lang: Literal["he", "en"] = "en") -> str:
+    return _call("gate", ["--plan", plan] + (["--only", only] if only else []) + ["--lang", lang])
 
 
 @server.tool(name="release_check", annotations=READ, description=contract.COMMANDS["release_check"]["summary"])

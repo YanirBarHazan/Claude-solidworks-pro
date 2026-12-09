@@ -390,3 +390,35 @@ def test_check_held_still_raises_by_default(monkeypatch):
     out = asmtools.check_held(doc, log=False, raise_on_fail=False)
     assert out[0]["ok"] is False and "2 components Fixed" in out[0]["why"] and "1 floating" in out[0]["why"]
     sys.modules.pop("asmtools", None)
+
+
+# ---------------------------------------------------------------- gate (acceptance of a build plan)
+GATE_PLAN = {"parts": {"sun": {"file": "sun.SLDPRT", "accept": {"volume_mm3": 6617, "bbox_mm": [28, 28, 42]}},
+                       "ring": {"file": "ring.SLDPRT", "accept": {"volume_mm3": 56156}}},
+             "assembly": {"file": "box.SLDASM", "accept": {"interference": {"designed": []},
+                                                         "motion": {"spec": "SUN-1:CARRIER-1=0.2", "angles": [15, 40]}}}}
+
+
+def test_worker_gate_measures_the_plan(worker, monkeypatch, tmp_path):
+    (tmp_path / "sun.SLDPRT").write_text("x")
+    (tmp_path / "box.SLDASM").write_text("x")
+    plan = tmp_path / "plan.json"
+    import json
+    plan.write_text(json.dumps(GATE_PLAN), encoding="utf-8")
+    w = worker.w
+    monkeypatch.setattr(type(w), "target", lambda self, a: (types.SimpleNamespace(path=a[1]), []), raising=False)
+    monkeypatch.setattr(type(w), "size", lambda self, d: {"bodies": 1, "bbox_mm": [28, 28, 42], "volume_mm3": 6620},
+                        raising=False)
+    monkeypatch.setattr(type(w), "errors", lambda self, d: [], raising=False)
+    seen = {}
+
+    def asm_check(self, a):
+        seen["args"] = a
+        return {"held_ok": True, "mate_errors": [], "interference": {"pairs": 0, "rows": []},
+                "motion": {"ok": True, "problems": []}}
+    monkeypatch.setattr(type(w), "asm_check", asm_check, raising=False)
+    r = worker.swx.call("gate", ["--plan", str(plan), "--lang", "en"])["result"]
+    st = {row["check"]: row["status"] for row in r["rows"]}
+    assert st["sun: volume"] == "pass" and st["ring: file"] == "fail" and r["verdict"] == "fail"
+    assert "--motion" in seen["args"] and "--interference" in seen["args"] and "15,40" in seen["args"]
+    assert r["card"][0] == "[Fail] Acceptance gate: fail"

@@ -1,0 +1,49 @@
+"""Build plan + acceptance gate: the pure judging (buildplan.py) and the worker's gate command with fake documents.
+The plan below is the 9.12 gearbox: the ring that saved with +13 % volume and the assembly that could not turn."""
+import buildplan as bp
+
+PLAN = {"name": "planetary 1:5", "globals": {"m": 2, "Z_RING": 48},
+        "parts": {"sun": {"file": "sun.SLDPRT", "accept": {"volume_mm3": 6617, "bbox_mm": [28, 28, 42]}},
+                  "ring": {"file": "ring.SLDPRT", "accept": {"volume_mm3": 56156, "tol_pct": 1}}},
+        "assembly": {"file": "box.SLDASM",
+                     "accept": {"interference": {"designed": ["PLANET-1 / PIN-1"]},
+                                "motion": {"spec": "SUN-1:CARRIER-1=0.2", "angles": [15, 40]}}}}
+
+
+def test_validate_catches_a_plan_without_acceptance():
+    assert bp.validate(PLAN) == []
+    bad = {"parts": {"x": {"file": "x.SLDPRT"}}, "assembly": {"file": "a.SLDASM", "accept": {"motion": {"spec": "S"}}}}
+    probs = bp.validate(bad)
+    assert any("no accept values" in p for p in probs) and any("no interference" in p for p in probs)
+    assert any("motion.spec" in p for p in probs)
+
+
+def test_tonights_ring_fails_and_the_sun_passes():
+    sun = bp.judge_part("sun", PLAN["parts"]["sun"]["accept"],
+                        {"bodies": 1, "bbox_mm": [28.0, 42.0, 28.0], "volume_mm3": 6614.6}, [])
+    ring = bp.judge_part("ring", PLAN["parts"]["ring"]["accept"],
+                         {"bodies": 1, "bbox_mm": [124, 124, 12], "volume_mm3": 63638.0}, [])
+    assert bp.verdict(sun) == "pass"
+    assert bp.verdict(ring) == "fail" and "+13.3 %" in ring[0]["got"]
+    assert bp.judge_part("carrier", {}, None, None)[0]["status"] == "fail"
+
+
+def test_assembly_not_run_is_incomplete_never_pass():
+    acc = PLAN["assembly"]["accept"]
+    res = {"held_ok": True, "mate_errors": [], "interference": "not checked: add --interference",
+           "motion": "not checked: ..."}
+    rows = bp.judge_assembly(acc, res)
+    assert bp.verdict(rows) == "incomplete"
+    res.update(interference={"pairs": 2, "rows": [{"components": ["PIN-1", "PLANET-1"], "mm3": 0.4},
+                                                  {"components": ["PLANET-1", "RING-1"], "mm3": 389.0}]},
+               motion={"ok": False, "problems": ["at 15 deg: driver turned 0.00 deg of the 15 asked"]})
+    rows = bp.judge_assembly(acc, res)
+    itf = [r for r in rows if "interference" in r["check"]][0]
+    assert itf["status"] == "fail" and "RING-1" in itf["got"] and "PIN-1" not in itf["got"]
+    lines = bp.card(rows, "he")
+    assert lines[0].startswith("[נכשל]") and lines[1].startswith("[נכשל]")
+
+
+def test_show_is_a_table_people_can_read():
+    text = bp.show(PLAN, "he")
+    assert "| sun | sun.SLDPRT | 6617 ±1 % | 28 × 28 × 42 |" in text and "SUN-1:CARRIER-1=0.2" in text

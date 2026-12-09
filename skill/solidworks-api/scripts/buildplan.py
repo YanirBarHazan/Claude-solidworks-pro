@@ -1,0 +1,211 @@
+"""Build plan: one small JSON file that says what is built and how each piece is accepted - read by people, written
+by Claude, checked by Python (zero tokens).
+
+    {"name": "planetary gearbox 1:5",
+     "globals": {"m": 2, "Z_SUN": 12, "Z_PLANET": 18, "Z_RING": 48},          shared interfaces, for people
+     "parts": {"sun": {"file": "sun.SLDPRT", "agent": "sun",
+                       "accept": {"volume_mm3": 6617, "tol_pct": 1, "bbox_mm": [28, 28, 42], "bodies": 1}}},
+     "assembly": {"file": "planetary_gearbox.SLDASM",
+                  "accept": {"held": true, "mate_errors": 0,
+                             "interference": {"designed": ["PIN-1 / PLANET-1"]},
+                             "motion": {"spec": "SUN-1:CARRIER-1=0.2,PLANET-1=-0.333", "axis": "z",
+                                        "angles": [15, 40]}}}}
+
+Files are relative to the plan's folder. Why (2026-12-09): every acceptance value of the gearbox lived only in
+agent task text; agents printed a 13 % volume miss and saved, and nobody ran interference or motion before "done".
+The worker's `gate --plan PATH` measures every part and the assembly against this file; this module is the pure
+judging half (no SolidWorks), so it is tested anywhere.
+
+    python buildplan.py check PLAN.json     problems in the file (exit 1 when any)
+    python buildplan.py show PLAN.json      the plan as a table for people (--lang en)
+"""
+import json
+import os
+import sys
+
+PART_KEYS = {"volume_mm3", "tol_pct", "bbox_mm", "bbox_tol_mm", "bodies", "rebuild_errors"}
+ASM_KEYS = {"held", "mate_errors", "interference", "motion"}
+TAGS = {"he": {"pass": "[תקין]", "fail": "[נכשל]", "not_checked": "[אזהרה]", "info": "[מידע]"},
+        "en": {"pass": "[Pass]", "fail": "[Fail]", "not_checked": "[Warn]", "info": "[Info]"}}
+WORDS = {"he": {"not_checked": "לא נבדק", "missing": "הקובץ חסר", "pass": "עבר", "fail": "נכשל",
+                "incomplete": "לא הושלם", "verdict": "שער קבלה", "volume": "נפח", "bbox": "מידות",
+                "bodies": "גופים", "rebuild": "שגיאות בנייה", "held": "מוחזק בצימודים", "mates": "שגיאות צימוד",
+                "interference": "חפיפה", "motion": "תנועה", "part": "חלק", "file": "קובץ", "accept": "קבלה"},
+         "en": {"not_checked": "not checked", "missing": "file missing", "pass": "pass", "fail": "fail",
+                "incomplete": "incomplete", "verdict": "Acceptance gate", "volume": "volume", "bbox": "size",
+                "bodies": "bodies", "rebuild": "rebuild errors", "held": "held by mates", "mates": "mate errors",
+                "interference": "interference", "motion": "motion", "part": "part", "file": "file",
+                "accept": "accept"}}
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        plan = json.load(f)
+    plan["_dir"] = os.path.dirname(os.path.abspath(path))
+    return plan
+
+
+def path_of(plan, rel):
+    return rel if os.path.isabs(rel) else os.path.join(plan.get("_dir", ""), rel)
+
+
+def validate(plan):
+    """-> list of problems (empty = usable). Catches what made 9.12 go wrong: no acceptance at all."""
+    probs = []
+    parts = plan.get("parts") or {}
+    if not isinstance(parts, dict) or not parts:
+        probs.append("parts: none")
+    for name, p in (parts.items() if isinstance(parts, dict) else []):
+        if not p.get("file"):
+            probs.append(f"{name}: no file")
+        acc = p.get("accept") or {}
+        if not acc:
+            probs.append(f"{name}: no accept values - a part without them cannot be judged")
+        bad = set(acc) - PART_KEYS
+        if bad:
+            probs.append(f"{name}: unknown accept keys {sorted(bad)}")
+        if "bbox_mm" in acc and (not isinstance(acc["bbox_mm"], list) or len(acc["bbox_mm"]) != 3):
+            probs.append(f"{name}: bbox_mm must be [x, y, z]")
+    asm = plan.get("assembly")
+    if asm:
+        if not asm.get("file"):
+            probs.append("assembly: no file")
+        acc = asm.get("accept") or {}
+        bad = set(acc) - ASM_KEYS
+        if bad:
+            probs.append(f"assembly: unknown accept keys {sorted(bad)}")
+        if "interference" not in acc:
+            probs.append("assembly: no interference acceptance")
+        mo = acc.get("motion")
+        if mo is not None and ":" not in str((mo or {}).get("spec", "")):
+            probs.append("assembly: motion.spec must be DRIVER:FOLLOWER=RATIO,...")
+    return probs
+
+
+def _row(check, want, got, status):
+    return {"check": check, "want": want, "got": got, "status": status}
+
+
+def judge_part(name, acc, size, errors):
+    """acc: the part's accept values; size: the worker's size() ({bodies, bbox_mm, volume_mm3}) or None when the
+    file is missing; errors: rebuild errors [[feature, code]]. -> rows."""
+    if size is None:
+        return [_row(f"{name}: file", "saved", "missing", "fail")]
+    rows = []
+    tol = float(acc.get("tol_pct", 1.0)) / 100.0
+    if "volume_mm3" in acc:
+        want, got = float(acc["volume_mm3"]), size.get("volume_mm3")
+        ok = got is not None and abs(got - want) <= max(0.5, abs(want) * tol)
+        diff = f" ({(got - want) / want * 100:+.1f} %)" if got is not None and want else ""
+        rows.append(_row(f"{name}: volume", f"{want:g} mm3 ±{tol * 100:g} %", f"{got}{diff}", "pass" if ok else "fail"))
+    else:
+        rows.append(_row(f"{name}: volume", "-", size.get("volume_mm3"), "not_checked"))
+    if "bbox_mm" in acc:
+        bt = float(acc.get("bbox_tol_mm", 0.05))
+        got = size.get("bbox_mm") or []
+        ok = len(got) == 3 and all(abs(g - w) <= bt for g, w in zip(sorted(got), sorted(acc["bbox_mm"])))
+        rows.append(_row(f"{name}: size", acc["bbox_mm"], got, "pass" if ok else "fail"))
+    want_b = acc.get("bodies", 1)
+    rows.append(_row(f"{name}: bodies", want_b, size.get("bodies"), "pass" if size.get("bodies") == want_b else "fail"))
+    allowed = acc.get("rebuild_errors", 0)
+    rows.append(_row(f"{name}: rebuild errors", allowed, len(errors or []),
+                     "pass" if len(errors or []) <= allowed else "fail"))
+    return rows
+
+
+def judge_assembly(acc, res):
+    """acc: the assembly's accept values; res: the worker's asm_check result (or None when the file is missing).
+    Every acceptance item that did not run is a 'not_checked' row - never silently a pass."""
+    if res is None:
+        return [_row("assembly: file", "saved", "missing", "fail")]
+    rows = []
+    if acc.get("held", True):
+        rows.append(_row("assembly: held by mates", True, res.get("held_ok"), "pass" if res.get("held_ok") else "fail"))
+    n_err = len(res.get("mate_errors") or [])
+    rows.append(_row("assembly: mate errors", acc.get("mate_errors", 0), n_err,
+                     "pass" if n_err <= acc.get("mate_errors", 0) else "fail"))
+    if "interference" in acc:
+        itf = res.get("interference")
+        if not isinstance(itf, dict):
+            rows.append(_row("assembly: interference", "none beyond designed", "-", "not_checked"))
+        else:
+            designed = {" / ".join(sorted(p.split(" / "))) for p in (acc["interference"] or {}).get("designed", [])}
+            bad = [r for r in itf.get("rows", []) if " / ".join(sorted(r["components"])) not in designed]
+            rows.append(_row("assembly: interference", "none beyond designed",
+                             "; ".join(f"{' / '.join(r['components'])} {r['mm3']} mm3" for r in bad) or "none",
+                             "fail" if bad else "pass"))
+    if "motion" in acc:
+        mo = res.get("motion")
+        if not isinstance(mo, dict):
+            rows.append(_row("assembly: motion", acc["motion"].get("spec"), "-", "not_checked"))
+        else:
+            rows.append(_row("assembly: motion", acc["motion"].get("spec"),
+                             "; ".join(mo.get("problems") or []) or "as designed", "pass" if mo.get("ok") else "fail"))
+    return rows
+
+
+def verdict(rows):
+    if any(r["status"] == "fail" for r in rows):
+        return "fail"
+    if any(r["status"] == "not_checked" for r in rows):
+        return "incomplete"
+    return "pass"
+
+
+def card(rows, lang="he"):
+    """Lines the tab draws as one result card (same tags as release_check): verdict first, then failures, then
+    'not checked', passes last."""
+    t, w = TAGS.get(lang, TAGS["he"]), WORDS.get(lang, WORDS["he"])
+    v = verdict(rows)
+    tag = {"pass": t["pass"], "fail": t["fail"], "incomplete": t["not_checked"]}[v]
+    out = [f"{tag} {w['verdict']}: {w[v]}"]
+    order = {"fail": 0, "not_checked": 1, "pass": 2}
+    for r in sorted(rows, key=lambda r: order.get(r["status"], 3)):
+        st = r["status"]
+        extra = f" ({w['not_checked']})" if st == "not_checked" else ""
+        out.append(f"{t.get(st, t['info'])} {r['check']}: {r['got']} / {r['want']}{extra}")
+    return out
+
+
+def show(plan, lang="he"):
+    """The plan as a plain table for people (they edit the JSON, or ask Claude to)."""
+    w = WORDS.get(lang, WORDS["he"])
+    lines = [f"# {plan.get('name', '')}".rstrip(), ""]
+    if plan.get("globals"):
+        lines.append(", ".join(f"{k} = {v}" for k, v in plan["globals"].items()))
+        lines.append("")
+    lines.append(f"| {w['part']} | {w['file']} | {w['volume']} | {w['bbox']} |")
+    lines.append("| --- | --- | --- | --- |")
+    for name, p in (plan.get("parts") or {}).items():
+        a = p.get("accept") or {}
+        vol = f"{a['volume_mm3']:g} ±{a.get('tol_pct', 1):g} %" if "volume_mm3" in a else "-"
+        box = " × ".join(f"{v:g}" for v in a["bbox_mm"]) if "bbox_mm" in a else "-"
+        lines.append(f"| {name} | {p.get('file', '')} | {vol} | {box} |")
+    asm = plan.get("assembly")
+    if asm:
+        a = asm.get("accept") or {}
+        lines.append("")
+        lines.append(f"{asm.get('file', '')}: {w['interference']} "
+                     f"{'-' if 'interference' not in a else ', '.join(a['interference'].get('designed', [])) or '0'}"
+                     f"; {w['motion']} {(a.get('motion') or {}).get('spec', '-')}")
+    return "\n".join(lines)
+
+
+def main(argv):
+    if len(argv) < 2 or argv[0] not in ("check", "show"):
+        print(__doc__)
+        return 2
+    plan = load(argv[1])
+    lang = argv[argv.index("--lang") + 1] if "--lang" in argv else "he"
+    if argv[0] == "show":
+        print(show(plan, lang))
+        return 0
+    probs = validate(plan)
+    for p in probs:
+        print(p)
+    print("ok" if not probs else f"{len(probs)} problem(s)")
+    return 1 if probs else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

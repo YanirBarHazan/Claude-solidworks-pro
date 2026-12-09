@@ -187,6 +187,29 @@
       ],
       "result": "{doc, held_ok, assemblies[{name, ok, fixed, mated, floating, why}], mate_errors[], interference}"
     },
+    "gate": {
+      "summary": "Acceptance gate, read-only: measures every part of a build plan (plan.json: files + accept values) and its assembly (held, mate errors, interference beyond the designed pairs, motion) and judges them: pass / fail / not checked per item, a verdict and card lines. Python does the judging - no tokens; a plan item that did not run is 'not checked', never a pass.",
+      "changes_model": false,
+      "cancellable": true,
+      "args": [
+        {
+          "name": "--plan",
+          "kind": "option",
+          "help": "the build plan JSON (files relative to its folder)"
+        },
+        {
+          "name": "--only",
+          "kind": "option",
+          "help": "one part name of the plan (an agent checking its own part); 'assembly' for the assembly only"
+        },
+        {
+          "name": "--lang",
+          "kind": "option",
+          "help": "he | en: the card lines' language"
+        }
+      ],
+      "result": "{verdict: pass | fail | incomplete, rows: [{check, want, got, status}], card: [lines], problems: [plan file problems]}"
+    },
     "release_check": {
       "summary": "Pre-release design check of a part or an assembly, read-only, as one result card: saved, rebuild errors, missing files, material, required custom properties, duplicate part numbers, mates, fixed / floating components, interference (a pair with a fastener is shown as probably designed) and under-defined sketches. Verdict: ready / warnings / not_ready. Show the card lines as they are.",
       "changes_model": false,
