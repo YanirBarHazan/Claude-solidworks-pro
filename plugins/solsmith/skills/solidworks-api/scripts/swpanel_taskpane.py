@@ -468,7 +468,7 @@ class ClaudeSession:
             cmd += ["--resume", session]
         self.proc = subprocess.Popen(cmd, cwd=AGENT, env=claude_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
-                                     env=claude_env(), creationflags=subprocess.CREATE_NO_WINDOW)
+                                     creationflags=subprocess.CREATE_NO_WINDOW)
         self.dirs = list(dirs)
         threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
         log(f"claude process started pid={self.proc.pid} resume={session}")
