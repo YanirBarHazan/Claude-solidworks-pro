@@ -56,6 +56,30 @@ def latest(fetch=_get):
     return None
 
 
+def summary(notes, n=4, width=140):
+    """The first `n` points of the release notes as short plain lines, for the update card in the tab
+    (markdown bold, links and headings dropped). The full notes and the code diff stay one click away."""
+    out = []
+    for line in str(notes or "").splitlines():
+        t = line.strip()
+        if not t or t.startswith("#"):
+            continue
+        if not re.match(r"^[-*•]\s+", t):
+            continue
+        t = re.sub(r"^[-*•]\s+", "", t)
+        t = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", t)          # [text](link) -> text
+        t = t.replace("**", "").replace("`", "")
+        out.append(t if len(t) <= width else t[:width - 1].rstrip() + "…")
+        if len(out) == n:
+            break
+    return out
+
+
+def compare_url(current, ref):
+    """GitHub's view of every code change between the installed version and the offered one."""
+    return f"https://github.com/{REPO}/compare/v{str(current).lstrip('v')}...{ref}"
+
+
 def due(state, now=None):
     now = now or time.time()
     if now < state.get("snooze_until", 0):

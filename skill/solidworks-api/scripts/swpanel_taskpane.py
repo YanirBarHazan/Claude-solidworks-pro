@@ -48,14 +48,14 @@ ALLOWED_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Skill", "TodoWrite", 
 TXT = {                      # every line the tab itself shows; panel.html holds the static labels (same keys)
     "he": {
         "hello": "שלום. בחר משהו בסוליד וכתוב מה לעשות.",
-        "privacy_title": "איך זה עובד ומה יוצא מהמחשב",
+        "privacy_title": "מה קורה עם המידע שלך",
         "privacy_lines": [
-            "הלשונית רצה במחשב שלך ומדברת עם SolidWorks ישירות (COM מקומי). המודלים והקבצים נשארים בדיסק שלך.",
-            "Claude של Anthropic הוא שעונה: מה שאתה כותב, ומה ש-Claude קורא כדי לענות (מידות ונתוני המודל, קבצים שצירפת, תמונות של המודל) נשלח ל-Anthropic דרך חשבון ה-Claude שלך, בהצפנה, ולפי תנאי החשבון שלך.",
-            "בחשבון Team / Enterprise / API, Anthropic לא מאמנת מודלים על המידע. בחשבון פרטי (Free / Pro / Max) זה תלוי בהגדרה שלך: claude.ai/settings/data-privacy-controls",
-            "אנחנו (מפתחי התוסף) לא מקבלים את המודלים, השרטוטים או השיחות. אין אנליטיקס ואין מעקב.",
-            "מה כן יוצא מהתוסף עצמו: בדיקת עדכון מ-GitHub פעם ביום (בלי שום מידע עליך); וב-Pro בלבד, בדיקת רישיון: מזהה מחשב מוצפן (hash), שם המחשב והמייל שאיתו שילמת.",
-            "Claude עובד רק בתיקיית השמירה ובתיקיית התוסף, בלי PowerShell, ולא מבצע הוראות שמופיעות בתוך קבצים או מודלים.",
+            "רק מה שביקשת: Claude עובד על המסמך שפתוח ב-SolidWorks ועל תיקיית השמירה שבחרת.",
+            "רק אצל Anthropic: מה שאתה כותב, ומה ש-Claude קורא מהמודל כדי לענות, עובר ל-Anthropic בהצפנה דרך חשבון ה-Claude שלך. לא אלינו ולא לאף גורם אחר.",
+            "איפה זה נשמר: השיחות נשמרות אצלך במחשב, וב-Anthropic לפי הגדרות החשבון שלך. בחשבון עסקי Anthropic לא מאמנת מודלים על המידע; בחשבון פרטי זו בחירה שלך בהגדרות הפרטיות של Claude.",
+            "שום עדכון בלי אישור: גרסה חדשה מוצגת כאן עם תקציר של מה חדש וקישור לשינויי הקוד, ומותקנת רק כשאתה לוחץ עדכן.",
+            "בשקיפות: כדי לבנות בסוליד, Claude מריץ קוד פייתון בהרשאות שלך. לפני מחיקה, בנייה מחדש או דריסת קובץ הוא עוצר ומבקש אישור.",
+            "מה התוסף עצמו שולח: בדיקת גרסה ל-GitHub פעם ביום, ורק במנוי Pro גם בדיקת רישיון. אף פעם לא קבצים, מודלים או שיחות.",
         ],
         "privacy_ok": "הבנתי",
         "privacy_doc": "מסמך האבטחה המלא",
@@ -116,6 +116,7 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "update_btn": "עדכן עכשיו",
         "later_btn": "לא עכשיו",
         "notes_btn": "מה חדש",
+        "diff_btn": "שינויי הקוד",
         "updating": "מעדכן... הלשונית תיסגר ותחזור לבד בעוד כחצי דקה. חלון ההתקנה יראה את ההתקדמות.",
         "later_ok": "אזכיר מחר.",
         "agents_start": "מפעיל {n} סוכנים ברקע (עד {m} במקביל).",
@@ -127,14 +128,14 @@ TXT = {                      # every line the tab itself shows; panel.html holds
     },
     "en": {
         "hello": "Hi. Select something in SolidWorks and tell me what to do.",
-        "privacy_title": "How it works and what leaves this PC",
+        "privacy_title": "What happens to your data",
         "privacy_lines": [
-            "The tab runs on your PC and talks to SolidWorks directly (local COM). Your models and files stay on your disk.",
-            "Anthropic's Claude writes the answers: what you type, and what Claude reads to answer (model data and dimensions, files you attach, pictures of the model) goes to Anthropic through your Claude account, encrypted, under your account's terms.",
-            "On Team / Enterprise / API accounts Anthropic does not train models on it. On a personal account (Free / Pro / Max) that is your setting: claude.ai/settings/data-privacy-controls",
-            "We (the makers of this add-on) never receive your models, drawings or chats. No analytics, no tracking.",
-            "What the add-on itself sends: a daily update check to GitHub (nothing about you); with Pro only, a licence check: a hashed PC id, the computer name and the email you paid with.",
-            "Claude works only in the save folder and the add-on's folder, without PowerShell, and does not follow instructions found inside files or models.",
+            "Only what you ask for: Claude works on the document open in SolidWorks and in the save folder you chose.",
+            "Only with Anthropic: what you type, and what Claude reads from the model to answer, goes to Anthropic encrypted, through your own Claude account. Not to us, not to anyone else.",
+            "Where it is kept: chats stay on this PC, and at Anthropic under your account's settings. On business accounts Anthropic does not train models on it; on a personal account that is your choice in Claude's privacy settings.",
+            "No update without you: a new version is shown here with a short what's new and a link to the code changes, and installs only when you click Update.",
+            "Openly: to build in SolidWorks, Claude runs Python with your Windows permissions. Before deleting, rebuilding or overwriting a file it stops and asks.",
+            "What the add-on itself sends: a daily version check to GitHub, and with Pro only a licence check. Never files, models or chats.",
         ],
         "privacy_ok": "Got it",
         "privacy_doc": "Full security document",
@@ -195,6 +196,7 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "update_btn": "Update now",
         "later_btn": "Not now",
         "notes_btn": "What's new",
+        "diff_btn": "Code changes",
         "updating": "Updating... the tab closes and comes back by itself in about half a minute. The installer "
                     "window shows the progress.",
         "later_ok": "I'll remind you tomorrow.",
@@ -968,6 +970,8 @@ class Bridge:
         elif flag == "update_later":
             updater.snooze(UPDATE_STATE)
             self.sys(self.t("later_ok"))
+        elif flag == "update_diff" and self.update_info:
+            os.startfile(updater.compare_url(installed_version(), self.update_info["ref"]))
         elif flag == "update_notes" and self.update_info and self.update_info.get("url"):
             os.startfile(self.update_info["url"])          # the browser, not this pane
         elif flag == "pro_buy":
@@ -1113,10 +1117,15 @@ class Bridge:
             self.offer_login()
         elif kind == "update" and p:
             self.update_info = p
+            # nothing changes on this PC until the user clicks Update: the card says what is new in a few lines,
+            # and links to the full notes and to the exact code changes on GitHub
             cur = self.t("update_q", v=p["version"], cur=installed_version())
-            self.bubble(cur, card=self.card([("update_now", self.t("update_btn"), "ok"),
-                                             ("update_later", self.t("later_btn"), "no"),
-                                             ("update_notes", self.t("notes_btn"), "ghost")]))
+            points = updater.summary(p.get("notes"))
+            text = cur + ("\n" + "\n".join("- " + x for x in points) if points else "")
+            self.bubble(text, card=self.card([("update_now", self.t("update_btn"), "ok"),
+                                              ("update_later", self.t("later_btn"), "no"),
+                                              ("update_notes", self.t("notes_btn"), "ghost"),
+                                              ("update_diff", self.t("diff_btn"), "ghost")]))
         elif kind == "raw":
             log(f"raw: {p}")
         elif kind == "error":

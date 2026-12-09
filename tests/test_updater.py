@@ -51,3 +51,15 @@ def test_update_command_is_pinned_and_safe():
     for bad in ("v2.5'; rm -rf /", "main; calc", "$(x)"):
         with pytest.raises(ValueError):
             u.update_command(bad)
+
+
+def test_summary_takes_the_first_points_as_plain_lines():
+    notes = ("# What's new\n\nIntro line.\n- **Faster tab.** Replies start sooner.\n"
+             "- See [the guide](https://x/y) for `setup`.\n* third\n- fourth\n- fifth\n")
+    assert u.summary(notes) == ["Faster tab. Replies start sooner.", "See the guide for setup.", "third", "fourth"]
+    assert u.summary("") == [] and u.summary(None) == []
+    assert u.summary("- " + "x" * 300, width=50)[0].endswith("…")
+
+
+def test_compare_url_shows_the_code_between_versions():
+    assert u.compare_url("2.7.0", "v2.8.0").endswith("/compare/v2.7.0...v2.8.0")

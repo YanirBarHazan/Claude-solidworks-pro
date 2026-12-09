@@ -85,7 +85,9 @@ installed one is kept. The bundle is written only inside its own folder (path tr
 GitHub Actions workflow that attaches a ZIP, `SHA256SUMS.txt` and a Sigstore build-provenance attestation
 (`gh attestation verify`). Installing by tag or commit pins the exact code that was reviewed.
 
-**Updates.** The tab only *offers* an update; the user clicks. The update runs the installer of that release tag.
+**Updates.** The tab only *offers* an update, with the first points of the release notes and links to the full
+notes and to GitHub's compare view of the exact code changes; nothing changes until the user clicks. Exception
+today: Pro modules refresh from the licence server at the start of a conversation (signed, see above). The update runs the installer of that release tag.
 Policy `update_check: false` turns the check off entirely for centrally managed PCs.
 
 **Licence server.** Keys are stored only as SHA-256 hashes; offline tokens are HMAC-signed and bound to one PC;
