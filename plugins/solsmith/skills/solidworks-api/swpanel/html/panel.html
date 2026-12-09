@@ -85,6 +85,25 @@
   .stc .protag, .protag { display: inline-block; font-size: 10px; font-weight: 700; color: #1a1400; background: #f0b429;
             border-radius: 3px; padding: 0 5px; margin-right: 5px; vertical-align: 1px; }
 
+  /* contact: a tailored version for a company, and the maker's LinkedIn */
+  .contact { border-radius: 10px; border: 1px solid #2c4a8f; background: #161d30; padding: 10px 12px; margin: 2px 0 12px 0; }
+  .contact .ch { font-weight: 700; font-size: 13px; }
+  .contact .ct { font-size: 12px; color: #c4cad4; line-height: 1.5; margin: 3px 0 8px 0; }
+  .contact button { font-size: 12px; padding: 5px 12px; border-radius: 7px; cursor: pointer; margin-left: 6px; }
+  .contact .lk { background: transparent; color: #e8ebf0; border: 1px solid #2c4a8f; }
+  .contact .lk:hover { border-color: #7fa2ff; }
+  body.ltr .contact button { margin-left: 0; margin-right: 6px; }
+
+  /* earlier chats: on the first screen (3) and as a card from the clock button / menu */
+  #recentbox { margin: 4px 0 8px 0; }
+  .rh { font-size: 11px; font-weight: 600; color: #a1a9b6; margin-bottom: 4px; }
+  .rc { padding: 6px 8px; border-radius: 7px; cursor: pointer; font-size: 12px; white-space: nowrap; overflow: hidden;
+        text-overflow: ellipsis; color: #c4cad4; }
+  .rc:hover { background: #22262e; color: #ffffff; }
+  .rc .rt { font: 10px Consolas, monospace; color: #7a8291; margin-left: 8px; }
+  body.ltr .rc .rt { margin-left: 0; margin-right: 8px; }
+  .hist .rc { margin: 0 -6px; }
+
   /* chat */
   #chat { flex: 1; overflow-y: auto; padding: 12px 12px 4px 12px; background: #121419; }
   .row { display: flex; margin: 0 0 14px 0; }
@@ -270,7 +289,10 @@
   // the lines Python writes into the chat. Keep the two blocks with the same keys (tests/test_panel_text.py).
   var L = {
     he: { dir: 'rtl', title: 'סולסמית\'', folder: 'תיקיית שמירה', newchat: 'שיחה חדשה', file: 'צרף קובץ',
-          menu: 'עוד', pro: 'פרו', privacy: 'פרטיות ואבטחה', working: 'עובד על הבקשה', dirnow: 'שומר ב:', stepn: 'צעד ', bstop: 'עצור',
+          menu: 'עוד', pro: 'פרו', privacy: 'פרטיות ואבטחה', hist: 'שיחות קודמות', recent: 'שיחות אחרונות', logout: 'התנתק מ-Claude',
+          closetab: 'סגור את הלשונית',
+          coh: 'סולסמית\' מותאם לחברה שלכם', cot: 'כללי הסדנה שלכם, תבניות, שרטוטים ורשימות חלקים בפורמט שלכם. נשמח לבנות.',
+          quote: 'בקשת הצעת מחיר', linkedin: 'יניר בלינקדאין', working: 'עובד על הבקשה', dirnow: 'שומר ב:', stepn: 'צעד ', bstop: 'עצור',
           bnote: 'אפשר להמשיך לעבוד בסולידוורקס. החלונית לא תקפוץ קדימה; אם אצטרך תשובה, היא תחכה כאן.',
           stop: 'עצור', send: 'שלח', ph: 'מה לעשות בקובץ הזה?',
           foot: 'גם מהנדס טוב טועה לפעמים. בדוק מידות קריטיות מול השרטוט.',
@@ -293,7 +315,10 @@
                   ['ייעול ועלות', 'איך להוזיל או לפשט את החלק / ההרכבה בלי לפגוע בתפקוד?'],
                   ['הסבר מודל', 'הסבר לי את המודל: מה מניע מה ואיך משנים אותו']] },
     en: { dir: 'ltr', title: 'SolSmith', folder: 'Save folder', newchat: 'New chat', file: 'Attach file',
-          menu: 'More', pro: 'Pro', privacy: 'Privacy & security', working: 'Working on it', dirnow: 'Saving to:', stepn: 'Step ', bstop: 'Stop',
+          menu: 'More', pro: 'Pro', privacy: 'Privacy & security', hist: 'Previous chats', recent: 'Recent chats', logout: 'Sign out of Claude',
+          closetab: 'Close the tab',
+          coh: 'SolSmith tailored to your company', cot: 'Your shop rules, templates, drawings and parts lists in your format. We build it for you.',
+          quote: 'Ask for a quote', linkedin: 'Yanir on LinkedIn', working: 'Working on it', dirnow: 'Saving to:', stepn: 'Step ', bstop: 'Stop',
           bnote: 'Keep working in SolidWorks. This pane will not jump forward; if I need an answer, it waits here.',
           stop: 'Stop', send: 'Send', ph: 'What should I do in this file?',
           foot: 'Good engineers make mistakes too. Check critical dimensions against the drawing.',
@@ -328,6 +353,10 @@
     document.body.className = t.dir + (byId('welcome').style.display == 'block' ? ' fresh' : '');
     byId('t1txt').innerText = t.title;
     byId('bnew').title = t.newchat; byId('plus').title = t.file; byId('bmenu').title = t.menu;
+    byId('bhist').title = t.hist; byId('m_hist').innerText = t.hist; byId('recenth').innerText = t.recent;
+    byId('coh').innerText = t.coh; byId('cot').innerText = t.cot; byId('bquote').innerText = t.quote;
+    byId('blinked').innerText = t.linkedin;
+    byId('m_logout').innerText = t.logout; byId('m_close').innerText = t.closetab;
     byId('m_folder').innerText = t.folder; byId('m_new').innerText = t.newchat; byId('m_file').innerText = t.file;
     byId('m_privacy').innerText = t.privacy;
     byId('wk').innerText = t.working; byId('mdirk').innerText = t.dirnow;
@@ -429,6 +458,7 @@
     <div class="t2" id="sel">...</div></div>
   <button class="flag on" id="fl_he" onclick="pickLang('he')" title="עברית">עב</button>
   <button class="flag" id="fl_en" onclick="pickLang('en')" title="English">EN</button>
+  <button class="tbtn" id="bhist" onclick="act('history')" title="שיחות קודמות"><i class="ic">&#xE81C;</i></button>
   <button class="tbtn" id="bnew" onclick="act('new')" title="שיחה חדשה"><i class="ic">&#xE710;</i></button>
   <button class="tbtn" id="bmenu" onclick="menu(byId('menu').style.display != 'block')" title="עוד"><i class="ic">&#xE712;</i></button>
   <div id="menu">
@@ -437,6 +467,9 @@
     <div id="m_new" onclick="mact('new')">שיחה חדשה</div>
     <div id="m_agents" onclick="mact('agents_max')">סוכנים במקביל: 3</div>
     <div id="m_privacy" onclick="mact('privacy')">פרטיות ואבטחה</div>
+    <div id="m_hist" onclick="mact('history')">שיחות קודמות</div>
+    <div id="m_logout" onclick="mact('logout')">התנתק מ-Claude</div>
+    <div id="m_close" onclick="mact('close')">סגור את הלשונית</div>
     <div class="mdir"><span id="mdirk">שומר ב:</span> <span id="dir" dir="ltr">...</span></div>
   </div>
 </div>
@@ -456,6 +489,12 @@
     <a id="trmore" onclick="act('privacy')">פרטים מלאים</a>
   </div>
   <div id="starters"></div>
+  <div class="contact">
+    <div class="ch" id="coh">סולסמית' מותאם לחברה שלכם</div>
+    <div class="ct" id="cot">כללי הסדנה שלכם, תבניות, שרטוטים ורשימות חלקים בפורמט שלכם. נשמח לבנות.</div>
+    <button class="ok" id="bquote" onclick="act('quote')">בקשת הצעת מחיר</button><button class="lk" id="blinked" onclick="act('linkedin')">יניר בלינקדאין</button>
+  </div>
+  <div id="recentbox" style="display: none"><div class="rh" id="recenth">שיחות אחרונות</div><div id="recent"></div></div>
 </div>
 <div id="chat"></div>
 <div id="busy">
