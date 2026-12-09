@@ -32,7 +32,8 @@ from mcp.types import TextContent, ToolAnnotations  # noqa: E402
 TOOL_FOR = {"ping": "solidworks_status", "card": "model_card", "info": "model_info", "set": "set_globals",
             "fillet": "add_fillet", "save": "save_document", "run": "run_script",
             "snapshot": "model_snapshot", "status": "worker_status", "cancel": "cancel_script",
-            "asm_check": "assembly_check", "release_check": "release_check", "bom": "export_bom"}
+            "asm_check": "assembly_check", "release_check": "release_check", "bom": "export_bom",
+            "close": "close_background_documents"}
 
 INSTRUCTIONS = """You drive the user's running SolidWorks as a senior mechanical engineer would.
 Before any design work call engineering_guide("index") once and follow it. The rules that matter most:
@@ -217,6 +218,12 @@ def engineering_calc(calc: str, inputs: dict[str, str | float] | None = None, xl
     except (KeyError, ValueError) as e:
         raise ToolError(f"calc: {e}") from None
     return "\n".join(res["lines"]) + (f"\nExcel: {res['xlsx']}" if res.get("xlsx") else "")
+@server.tool(name="close_background_documents", annotations=CHANGE,
+             description=contract.COMMANDS["close"]["summary"])
+def close_background_documents(under: str | None = None, doc: str | None = None) -> str:
+    if not under and not doc:
+        raise ToolError("give under (a folder) or doc (a file path)")
+    return _call("close", (["--under", under] if under else []) + (["--doc", doc] if doc else []))
 
 
 @server.tool(name="worker_status", annotations=READ, description=contract.COMMANDS["status"]["summary"])

@@ -127,6 +127,131 @@ def test_flow_and_cards_render():
 
 def test_reply_markers_for_agents_and_images():
     text, items = ps.parse_agents("Splitting it:\n[[AGENT base]] Build a 120x80x6 plate\n[[AGENT lid]] Build the lid")
-    assert text == "Splitting it:" and items == [("base", "Build a 120x80x6 plate"), ("lid", "Build the lid")]
+    assert text == "Splitting it:" and items == [("base", "Build a 120x80x6 plate", {"after": [], "model": None}),
+                                                 ("lid", "Build the lid", {"after": [], "model": None})]
+    _, items = ps.parse_agents("[[AGENT frame | after: base, lid | model: Haiku]] Assemble\n"
+                               "[[AGENT x | model=gpt]] y")
+    assert items == [("frame", "Assemble", {"after": ["base", "lid"], "model": "haiku"}),
+                     ("x", "y", {"after": [], "model": None})]
     t, imgs = ps.parse_images('Done.\n[[IMAGE "C:/out/a.png"]]')
     assert t == "Done." and imgs == ["C:/out/a.png"]
+
+
+class DiedProc(FakeProc):
+    """A process that ends without a result event (killed, crashed)."""
+    def __init__(self):
+        super().__init__([], threading.Event())
+        self.gate.set()
+
+
+def test_an_agent_cut_by_a_fault_goes_on_once_and_its_documents_are_closed():
+    q, tries, finished = queue.Queue(), [], []
+
+    def launch(a):
+        tries.append((a.name, a.attempt, a.fault))
+        gate = threading.Event()
+        gate.set()
+        if a.attempt == 1:
+            return FakeProc(run_events("worker restarted while this command ran", ok=False), gate)
+        return FakeProc(run_events("built from the saved base"), gate)
+    m = ag.AgentManager(launch, q, lang="en", retry_delay=0, on_finish=lambda a: finished.append(a.state))
+    m.add("base", "build it")
+    done = [p for k, p in drain(q, lambda k, p: k == "agents_done") if k == "agents_done"][0]
+    assert [t[1] for t in tries] == [1, 2] and tries[1][2] == "worker restarted"
+    assert done[0]["state"] == "done" and done[0]["attempt"] == 2
+    assert finished == ["done"]                    # closed once, at the very end - not after the cut attempt
+
+
+def test_a_dead_process_is_retried_but_only_once():
+    q, tries = queue.Queue(), []
+
+    def launch(a):
+        tries.append(a.attempt)
+        return DiedProc()
+    m = ag.AgentManager(launch, q, retry_delay=0)
+    m.add("x", "y")
+    done = [p for k, p in drain(q, lambda k, p: k == "agents_done") if k == "agents_done"][0]
+    assert tries == [1, 2] and done[0]["state"] == "failed"
+
+
+def test_its_own_failure_is_not_retried():
+    q, tries = queue.Queue(), []
+
+    def launch(a):
+        tries.append(a.attempt)
+        gate = threading.Event()
+        gate.set()
+        return FakeProc(run_events("the fillet is larger than the wall", ok=False), gate)
+    m = ag.AgentManager(launch, q, retry_delay=0)
+    m.add("x", "y")
+    drain(q, lambda k, p: k == "agents_done")
+    assert tries == [1]
+
+
+def test_a_retry_waits_its_delay_and_stop_all_cancels_it():
+    q = queue.Queue()
+    m = ag.AgentManager(lambda a: DiedProc(), q, retry_delay=30)
+    m.add("x", "y")
+    drain(q, lambda k, p: k == "agent" and p["state"] == "queued" and p["attempt"] == 2)
+    assert m.agents[0].state == "queued" and m.active() and not m.running()
+    m.stop_all()
+    assert m.agents[0].state == "stopped" and not m.active()
+
+
+def test_fault_words():
+    for t in ["worker restarted while this command ran", "API Error: 529 overloaded", "API Error: 429",
+              "(-2147023174, 'The RPC server is unavailable.')", "stream error: [Errno 32]"]:
+        assert ag.FAULT.search(t), t
+    for t in ["SolidWorks is not open: open it first", "rebuild error in BASE", "API Error: 400 bad request"]:
+        assert not ag.FAULT.search(t), t
+
+
+def ok_launch(log=None):
+    def launch(a):
+        if log is not None:
+            log.append((a.name, a.inputs))
+        gate = threading.Event()
+        gate.set()
+        return FakeProc(run_events(f"{a.name} built"), gate)
+    return launch
+
+
+def test_an_agent_waits_for_the_ones_it_builds_on_and_gets_their_reports():
+    q, log = queue.Queue(), []
+    m = ag.AgentManager(ok_launch(log), q, max_parallel=4)
+    m.add_batch([("frame", "assemble", {"after": ["base", "lid"]}), ("base", "b", {}), ("lid", "l", {})])
+    done = [p for k, p in drain(q, lambda k, p: k == "agents_done") if k == "agents_done"][0]
+    order = [n for n, _ in log]
+    assert order.index("frame") == 2 and {d["state"] for d in done} == {"done"}
+    assert "base built" in log[2][1] and "lid built" in log[2][1]
+
+
+def test_when_a_part_fails_what_builds_on_it_does_not_start():
+    q, started = queue.Queue(), []
+
+    def launch(a):
+        started.append(a.name)
+        gate = threading.Event()
+        gate.set()
+        return FakeProc(run_events("wall too thin [[NEED]] which wall?", ok=False), gate)
+    m = ag.AgentManager(launch, q)
+    m.add_batch([("base", "b", {}), ("frame", "f", {"after": ["base"]}), ("top", "t", {"after": ["frame"]})])
+    done = [p for k, p in drain(q, lambda k, p: k == "agents_done") if k == "agents_done"]
+    assert started == ["base"] and len(done) == 1
+    assert [a["state"] for a in done[0]] == ["failed"] * 3 and "base did not finish" in done[0][1]["text"]
+
+
+def test_a_cycle_or_an_unknown_name_never_hangs_the_batch():
+    q = queue.Queue()
+    m = ag.AgentManager(ok_launch(), q)
+    m.add_batch([("a", "x", {"after": ["b"]}), ("b", "y", {"after": ["a"]}), ("c", "z", {"after": ["nobody"]})])
+    done = [p for k, p in drain(q, lambda k, p: k == "agents_done") if k == "agents_done"][0]
+    st = {a["name"]: a["state"] for a in done}
+    assert st == {"a": "failed", "b": "failed", "c": "done"} and not m.active()
+
+
+def test_tokens_and_the_report_show_them():
+    assert ag.tokens({"input_tokens": 10, "cache_read_input_tokens": 5000, "output_tokens": 990}) == 6000
+    msg = ag.results_message([{"name": "n", "state": "done", "s": 3, "task": "t", "text": "x", "images": [],
+                               "need": None, "tokens": 6000}], "en")
+    assert "6k tokens" in msg
