@@ -66,6 +66,7 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "open_btn": "פתח",
         "you": "אתה",
         "you_av": "א",
+        "ai_name": "סולסמית'",
         "no_doc": "אין מסמך פעיל",
         "no_sw": "SolidWorks לא זמין",
         "pick_dir": "תיקיית שמירה",
@@ -73,6 +74,11 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "lang_set": "עברית",
         "trace": "{n} שלבים · {s:.0f} שנ'",
         "trace_tokens": " · {k:.0f}K טוקנים",
+        "warn_n": "{n} לבדיקה",
+        "fb_up": "טוב",
+        "fb_down": "לא טוב",
+        "copy": "העתק",
+        "fb_thanks": "תודה, נשמר אצלך במחשב בלבד.",
         "more": "+{n} שלבים קודמים",
         "plan_head": "תוכנית",
         "plan_all_btn": "בצע הכל",
@@ -134,6 +140,7 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "open_btn": "Open",
         "you": "You",
         "you_av": "Y",
+        "ai_name": "SolSmith",
         "no_doc": "no active document",
         "no_sw": "SolidWorks not available",
         "pick_dir": "Save folder",
@@ -141,6 +148,11 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "lang_set": "English",
         "trace": "{n} steps · {s:.0f} s",
         "trace_tokens": " · {k:.0f}K tokens",
+        "warn_n": "{n} to check",
+        "fb_up": "Good",
+        "fb_down": "Not good",
+        "copy": "Copy",
+        "fb_thanks": "Thanks, kept on this PC only.",
         "more": "+{n} earlier steps",
         "plan_head": "PLAN",
         "plan_all_btn": "Do it all",
@@ -248,6 +260,12 @@ def icon_bmp(path):
     with open(path, "wb") as f:
         f.write(struct.pack("<2sIHHI", b"BM", 54 + len(pix), 0, 0, 54))
         f.write(struct.pack("<IiiHHIIiiII", 40, w, h, 1, 24, 0, len(pix), 2835, 2835, 0, 0) + pix)
+
+
+# the SolSmith mark (a section-view circle) as the reply avatar
+AI_MARK = ('<svg width="14" height="14" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12" fill="none" '
+           'stroke="#e8ebf0" stroke-width="3"></circle><path d="M14 2 A12 12 0 0 1 14 26 Z" fill="#4d7cff"></path>'
+           '</svg>')
 
 
 def esc(s):
@@ -495,8 +513,9 @@ class Bridge:
         chat.scrollTop = chat.scrollHeight
 
     # engineering insight lines Claude starts with a tag (PANEL_PROMPT.md) -> coloured cards in panel.html
-    INSIGHTS = {"ייצור": "mfg", "ייעול": "opt", "למה": "why", "שים לב": "warn", "הנחה": "asm",
-                "Manufacturing": "mfg", "Optimise": "opt", "Why": "why", "Note": "warn", "Assumption": "asm"}
+    INSIGHTS = {"ייצור": "mfg", "ייעול": "opt", "למה": "why", "שים לב": "warn", "הנחה": "asm", "שינוי": "chg",
+                "Manufacturing": "mfg", "Optimise": "opt", "Why": "why", "Note": "warn", "Assumption": "asm",
+                "Changed": "chg"}
     # result-card rows (release_check card, calc checks): '[תקין] ...' -> a green / amber / red / blue tag
     CHECKS = {"תקין": ("#123a29", "#5fe0a6"), "אזהרה": ("#3a2c08", "#f5c451"), "נכשל": ("#3b1518", "#ff9a9f"),
               "מידע": ("#1b2540", "#9db6ff"), "Pass": ("#123a29", "#5fe0a6"), "Warn": ("#3a2c08", "#f5c451"),
@@ -548,7 +567,7 @@ class Bridge:
         """LEO-style message: avatar, name + time, soft bubble; `card` = buttons inside the bubble."""
         who_cls = who.split()[0]
         err = " err" if "err" in who else ""
-        name, av = ("Claude", "C") if who_cls == "ai" else (self.t("you"), self.t("you_av"))
+        name, av = (self.t("ai_name"), AI_MARK) if who_cls == "ai" else (self.t("you"), esc(self.t("you_av")))
         role = ""
         tm = t or time.strftime("%H:%M")
         self.add(f'<div class="row {who_cls}"><div class="av">{av}</div><div class="body">'
@@ -677,16 +696,23 @@ class Bridge:
         self.el("steps").innerHTML = html_
 
     def trace(self, p):
-        """Under the reply: "5 steps · 14 s · 12K tokens"; a click opens the steps."""
+        """Under the reply: "5 steps · 14 s · 12K tokens · 2 to check", copy and thumbs; a click opens the steps."""
+        import re
         u = p.get("usage") or {}
         k = (u.get("input_tokens", 0) + u.get("output_tokens", 0) + u.get("cache_creation_input_tokens", 0)) / 1000
         line = self.t("trace", n=len(self.steps), s=p["s"]) + (self.t("trace_tokens", k=k) if k >= 1 else "")
         if p.get("denied"):
             line += " · " + self.t("denied", n=p["denied"])
+        warns = len(re.findall(r"^\s*\[(?:שים לב|Note)\]", self.last_reply or "", re.M))
+        if warns:
+            line += " · " + self.t("warn_n", n=warns)
         mark = {"done": "&#10003;", "fail": "&#10007;", "now": "&#10003;"}
         items = "".join(f'<div class="st {"fail" if s["state"] == "fail" else "done"}"><span class="ico">'
                         f'{mark[s["state"]]}</span>{esc(s["label"])}</div>' for s in self.steps)
-        self.add(f'<div class="trace" onclick="tog(this)">{esc(line)}</div>'
+        acts = (f'<span class="acts"><button onclick="copyLast()" title="{esc(self.t("copy"))}"><i class="ic">&#xE8C8;</i></button>'
+                f'<button onclick="act(\'fb:up\')" title="{esc(self.t("fb_up"))}"><i class="ic">&#xE8E1;</i></button>'
+                f'<button onclick="act(\'fb:down\')" title="{esc(self.t("fb_down"))}"><i class="ic">&#xE8E0;</i></button></span>')
+        self.add(f'<div class="tracerow">{acts}<span class="trace" onclick="tog(this.parentNode)">{esc(line)}</span></div>'
                  f'<div class="trace-list" style="display:none">{items}</div>')
         self.steps = []
 
@@ -960,6 +986,13 @@ class Bridge:
                 os.startfile(pro_license.PLANS_URL)
             except Exception as e:
                 log(f"pro link failed: {e!r}"[:200])
+        elif flag in ("fb:up", "fb:down"):
+            # a thumb under a reply: kept in the local chat log only (nothing is sent anywhere)
+            self.chatlog("feedback", flag[3:] + " | " + (self.last_request or "")[:200])
+            self.sys(self.t("fb_thanks"))
+        elif flag == "intro_seen":
+            self.set["intro_seen"] = installed_version()     # the short tour plays once
+            self.save_settings()
         elif flag.startswith("open:"):              # an Open button under a reply (open_card)
             try:
                 p = (getattr(self, "opens", None) or [])[int(flag[5:])]
@@ -1149,8 +1182,7 @@ class Bridge:
 
     def loop(self):
         self.show_info()
-        if not self.replay():
-            self.bubble(self.t("hello"))
+        self.replay()          # nothing to replay: the page shows its first screen (greeting, tour, privacy lines)
         self.login_poll = None
         if self.exe:
             threading.Thread(target=check_login, args=(self.q, self.exe), daemon=True).start()
@@ -1297,8 +1329,9 @@ def run(clear_stop=True):
     tp = sw.CreateTaskpaneView2(icon, "Claude")
     ctl = tp.AddControl("Shell.Explorer.2", "")
     # the page reads its language from the #fragment (IE11 in edge mode has no execScript to push it later)
-    lang = ui_lang(read_json(SETTINGS, {}))
-    ctl.Navigate2("file:///" + os.path.join(PANEL, "panel.html").replace("\\", "/") + "#" + lang)
+    st = read_json(SETTINGS, {}) or {}
+    frag = ui_lang(st) + ("" if st.get("intro_seen") else "-intro")      # "-intro": show the short tour, once
+    ctl.Navigate2("file:///" + os.path.join(PANEL, "panel.html").replace("\\", "/") + "#" + frag)
     while ctl.ReadyState != 4 and time.time() - t0 < 15:
         time.sleep(0.05)
     _get(tp, "ShowView")

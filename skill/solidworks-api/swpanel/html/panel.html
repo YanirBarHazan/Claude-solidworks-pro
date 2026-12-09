@@ -3,224 +3,258 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
-<title>Claude</title>
-<!-- Hosted by Shell.Explorer.2 (IE11 engine) inside the SolidWorks Task Pane: no CSS variables, no grid, no
-     :focus-within. Colours are written out; the palette is at the top of this comment.
-     bg #0d1117  panel #141b24  line #233041  text #d7e0ea  dim #7d8b9c
-     cyan #38c8f0 (Claude / numbers)  amber #f5a524 (manufacturing)  green #34d399 (optimisation)
-     violet #a78bfa (why)  red #f87171 (warning) -->
+<title>SolSmith</title>
+<!-- Hosted by Shell.Explorer.2 (IE11 engine) inside the SolidWorks Task Pane: no CSS variables, no grid, no flex
+     `gap`, no :focus-within. Colours are written out; the palette ("graphite and cobalt") is here:
+     bg #121419  head #0e1014  surface #1a1d24  surface2 #22262e  line #2c313b
+     text #e8ebf0  dim #a1a9b6  faint #7a8291
+     cobalt #4d7cff (the one action colour)  green #3ecf8e (done / optimisation)  amber #f0b429 (manufacturing, Pro)
+     violet #a78bfa (why)  red #ff8a8f (warning)
+     The tab stays in the background: nothing here takes focus or brings the pane forward. -->
 <style>
   html, body { height: 100%; margin: 0; }
-  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 13px; color: #d7e0ea; background: #0d1117;
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 13px; color: #e8ebf0; background: #121419;
          display: flex; flex-direction: column; overflow: hidden; }
   .ic { font-family: "Segoe MDL2 Assets"; font-style: normal; }
   .mono { font-family: Consolas, "Cascadia Mono", monospace; }
+  button { font-family: inherit; }
+  a { color: #7fa2ff; cursor: pointer; text-decoration: none; }
+  a:hover { color: #a9c0ff; }
 
-  /* header */
-  #brand { background: #0a0e13; color: #7d8b9c; font: 10px Consolas, monospace; letter-spacing: 1.5px;
-           padding: 3px 10px; border-bottom: 1px solid #1a2330; }
-  #brand b { color: #38c8f0; font-weight: 400; }
-  #top { background: #141b24; height: 40px; display: flex; align-items: center; padding: 0 6px;
-         border-bottom: 1px solid #233041; }
-  #logo { width: 24px; height: 24px; border-radius: 6px; margin: 0 4px 0 6px; flex: none; text-align: center;
-          line-height: 24px; font-weight: 700; font-size: 13px; color: #0d1117;
-          background: linear-gradient(135deg, #38c8f0 0%, #6d8bff 100%); }
-  #top .title { flex: 1; padding: 0 6px; line-height: 1.15; }
-  #top .title .t1 { font-size: 13px; font-weight: 600; color: #eef3f8; }
-  #top .title .t2 { font-size: 11px; color: #7d8b9c; }
-  .led { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #34d399;
-         box-shadow: 0 0 6px #34d399; margin-left: 4px; vertical-align: middle; }
-  .tbtn { background: transparent; border: 1px solid transparent; color: #9fb0c3; width: 30px; height: 30px;
-          cursor: pointer; font-size: 14px; border-radius: 6px; }
-  .tbtn:hover { background: #1c2633; border-color: #2c3b4f; color: #38c8f0; }
+  /* header: mark, name, what is open, new chat, menu */
+  #top { background: #0e1014; height: 48px; display: flex; align-items: center; padding: 0 8px 0 6px;
+         border-bottom: 1px solid #2c313b; position: relative; flex: none; }
+  #logo { width: 26px; height: 26px; margin: 0 4px 0 8px; flex: none; }
+  #top .title { flex: 1; min-width: 0; line-height: 1.2; }
+  #top .title .t1 { font-size: 14px; font-weight: 700; color: #e8ebf0; }
+  #top .title .t2 { font-size: 11px; color: #a1a9b6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+                    max-width: 190px; }
+  .tbtn { background: transparent; border: 1px solid transparent; color: #a1a9b6; width: 30px; height: 30px;
+          cursor: pointer; font-size: 13px; border-radius: 7px; margin-right: 2px; }
+  .tbtn:hover { background: #22262e; color: #e8ebf0; }
+  .flag { background: transparent; border: 1px solid transparent; color: #7a8291; border-radius: 5px; height: 22px;
+          padding: 0 5px; margin: 0 1px; cursor: pointer; font-size: 11px; font-weight: 600; }
+  .flag:hover { color: #e8ebf0; }
+  .flag.on { color: #e8ebf0; border-color: #2c313b; background: #1a1d24; }
 
-  /* telemetry strip: selection + save folder */
-  #info { padding: 5px 10px; font-size: 11px; background: #10161e; border-bottom: 1px solid #1a2330; }
-  #info div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 1px 0; }
-  #info .k { display: inline-block; min-width: 34px; font: 9px Consolas, monospace; letter-spacing: 1px;
-             color: #0d1117; background: #3a4a5e; border-radius: 3px; padding: 0 4px; margin-left: 6px;
-             text-align: center; }
-  #info .k.sel { background: #38c8f0; }
-  #info .v { direction: ltr; unicode-bidi: embed; color: #b9c7d6; font-family: Consolas, monospace; }
+  /* small menu under the ... button */
+  #menu { display: none; position: absolute; top: 44px; left: 6px; z-index: 5; background: #1a1d24;
+          border: 1px solid #2c313b; border-radius: 8px; padding: 4px 0; min-width: 180px; }
+  #menu div { padding: 7px 12px; cursor: pointer; font-size: 12px; }
+  #menu div:hover { background: #22262e; color: #ffffff; }
+  #menu .mdir { font-size: 10px; color: #7a8291; cursor: default; white-space: nowrap; overflow: hidden;
+                text-overflow: ellipsis; max-width: 230px; border-top: 1px solid #2c313b; margin-top: 3px; }
+  #menu .mdir:hover { background: transparent; color: #7a8291; }
 
-  /* chat on a faint engineering grid */
-  #chat { flex: 1; overflow-y: auto; padding: 12px 10px 4px 10px; background-color: #0d1117;
-          background-image: linear-gradient(rgba(56,200,240,.035) 1px, transparent 1px),
-                            linear-gradient(90deg, rgba(56,200,240,.035) 1px, transparent 1px);
-          background-size: 16px 16px; }
+  /* first screen: greeting, short tour, what is seen and what is not, starting points */
+  #welcome { display: none; padding: 14px 12px 4px 12px; overflow-y: auto; flex: 1 1 auto; }
+  /* while the first screen shows, the chat keeps only a strip for system lines (login, update, new chat) */
+  body.fresh #chat { flex: 0 1 auto; max-height: 30%; padding-top: 0; }
+  .w-h { font-size: 19px; font-weight: 700; line-height: 1.3; }
+  .w-s { font-size: 12.5px; color: #a1a9b6; line-height: 1.5; margin: 2px 0 12px 0; }
+  #tour { position: relative; height: 128px; border-radius: 10px; overflow: hidden; background: #22262e;
+          border: 1px solid #2c313b; margin-bottom: 12px; }
+  #tour svg.art { position: absolute; top: 6px; left: 50%; margin-left: -110px; }
+  #tplay { position: absolute; top: 30px; left: 50%; margin-left: -21px; width: 42px; height: 42px; border-radius: 50%;
+           border: 0; background: #4d7cff; color: #ffffff; cursor: pointer; font-size: 14px; }
+  #tplay:hover { background: #6b92ff; }
+  #tbar { position: absolute; bottom: 0; left: 0; right: 0; display: flex; align-items: center; padding: 7px 10px;
+          background: #1a1d24; border-top: 1px solid #2c313b; }
+  #tbar .tt { flex: 1; font-size: 12px; font-weight: 600; }
+  #tslide { display: none; position: absolute; top: 0; left: 0; right: 0; bottom: 34px; padding: 12px 14px; }
+  #tslide .sn { font: 10px Consolas, monospace; color: #7fa2ff; letter-spacing: 1px; }
+  #tslide .sh { font-size: 14px; font-weight: 700; margin: 3px 0 4px 0; }
+  #tslide .sx { font-size: 12px; color: #c4cad4; line-height: 1.5; }
+  .tdot { display: inline-block; width: 6px; height: 6px; border-radius: 3px; background: #2c313b; margin: 0 2px; }
+  .tdot.on { background: #4d7cff; width: 14px; }
+  .trust { border-radius: 10px; background: #1a1d24; border: 1px solid #2c313b; padding: 10px 12px; margin-bottom: 12px; }
+  .trust .th { font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+  .trust .th svg { vertical-align: -2px; margin-left: 6px; }
+  .trust .tl { font-size: 12px; line-height: 1.5; padding: 2px 18px 2px 0; position: relative; }
+  .trust .tl:before { content: ""; position: absolute; right: 2px; top: 6px; width: 8px; height: 4px;
+                      border-left: 2px solid #3ecf8e; border-bottom: 2px solid #3ecf8e; transform: rotate(-45deg); }
+  .trust a { display: inline-block; margin-top: 5px; font-size: 12px; font-weight: 600; }
+  #starters { margin: 0 0 6px 0; font-size: 0; }
+  .stc { display: inline-block; vertical-align: top; width: 49%; box-sizing: border-box; margin: 0 0 7px 2%; height: 62px;
+         overflow: hidden; text-align: right;
+         padding: 7px 9px; border-radius: 10px; border: 1px solid #2c313b; background: #1a1d24; color: #e8ebf0;
+         cursor: pointer; font-size: 12px; }
+  .stc:hover { border-color: #4d7cff; }
+  .stc b { display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 2px; }
+  .stc span { color: #a1a9b6; font-size: 11px; line-height: 1.35; }
+  .stc .protag, .protag { display: inline-block; font-size: 10px; font-weight: 700; color: #1a1400; background: #f0b429;
+            border-radius: 3px; padding: 0 5px; margin-right: 5px; vertical-align: 1px; }
+
+  /* chat */
+  #chat { flex: 1; overflow-y: auto; padding: 12px 12px 4px 12px; background: #121419; }
   .row { display: flex; margin: 0 0 14px 0; }
-  .av { width: 26px; height: 26px; border-radius: 7px; flex: none; color: #0d1117; font-weight: 700;
-        font-size: 12px; text-align: center; line-height: 26px; margin-left: 8px; }
-  .row.ai .av { background: linear-gradient(135deg, #38c8f0 0%, #6d8bff 100%); }
-  .row.me .av { background: #3a4a5e; color: #d7e0ea; }
+  .av { width: 24px; height: 24px; border-radius: 7px; flex: none; color: #e8ebf0; font-weight: 700;
+        font-size: 11px; text-align: center; line-height: 24px; margin-left: 8px; }
+  .row.ai .av { background: #1a1d24; border: 1px solid #2c313b; line-height: 22px; }
+  .row.ai .av svg { vertical-align: middle; }
+  .row.me .av { background: #2c313b; }
   .body { flex: 1; min-width: 0; }
-  .who { font-size: 11px; color: #9fb0c3; font-weight: 600; margin-bottom: 4px; }
-  .who .role { font: 9px Consolas, monospace; letter-spacing: 1px; color: #38c8f0; border: 1px solid #23506a;
-               border-radius: 3px; padding: 0 4px; margin-right: 6px; font-weight: 400; }
-  .who span.tm { color: #5d6b7c; font-weight: 400; margin-right: 6px; font-family: Consolas, monospace; }
-  .msg { display: block; background: #141b24; border: 1px solid #233041; border-right: 2px solid #38c8f0;
-         border-radius: 8px; padding: 8px 10px; word-wrap: break-word; line-height: 1.55; }
-  .row.me .msg { background: #182230; border-color: #2a3a4e; border-right-color: #6b7f96; }
-  .msg.err { background: #2a1416; border-color: #5b2328; border-right-color: #f87171; color: #fecaca; }
+  .who { font-size: 11px; color: #a1a9b6; font-weight: 600; margin-bottom: 4px; }
+  .who span.tm { color: #7a8291; font-weight: 400; margin-right: 6px; font-family: Consolas, monospace; }
+  .msg { display: block; background: #1a1d24; border: 1px solid #2c313b; border-radius: 10px; padding: 8px 11px;
+         word-wrap: break-word; line-height: 1.55; }
+  .row.me .msg { background: #22262e; border-color: #22262e; }
+  .msg.err { background: #2a1517; border-color: #5b2328; color: #ffd0d2; }
   .msg b { font-weight: 600; color: #ffffff; }
-  .num { font-family: Consolas, monospace; color: #38c8f0; direction: ltr; unicode-bidi: embed; }
+  .num { font-family: Consolas, monospace; color: #9db6ff; direction: ltr; unicode-bidi: embed; }
   .num.he { direction: rtl; font-family: "Segoe UI", Arial, sans-serif; }
   .li { padding-right: 12px; position: relative; }
-  .li:before { content: ""; position: absolute; right: 2px; top: .7em; width: 4px; height: 4px; background: #38c8f0;
-               border-radius: 1px; }
+  .li:before { content: ""; position: absolute; right: 2px; top: .7em; width: 4px; height: 4px; background: #7a8291;
+               border-radius: 2px; }
 
-  /* engineering insight cards: lines that start with [ייצור] [ייעול] [למה] [שים לב] [הנחה] */
-  .ins { margin: 7px 0 2px 0; padding: 6px 8px; border-radius: 6px; background: #10161e; border: 1px solid #233041;
-         border-right-width: 3px; }
-  .ins .tag { display: inline-block; font: 9px Consolas, monospace; letter-spacing: 1px; border-radius: 3px;
-              padding: 0 5px; margin-left: 6px; color: #0d1117; vertical-align: 1px; }
-  .ins.mfg { border-right-color: #f5a524; } .ins.mfg .tag { background: #f5a524; }
-  .ins.opt { border-right-color: #34d399; } .ins.opt .tag { background: #34d399; }
-  .ins.why { border-right-color: #a78bfa; } .ins.why .tag { background: #a78bfa; }
-  .ins.warn { border-right-color: #f87171; } .ins.warn .tag { background: #f87171; }
-  .ins.asm { border-right-color: #7d8b9c; } .ins.asm .tag { background: #7d8b9c; }
+  /* engineering insight lines: [ייצור] [ייעול] [למה] [שים לב] [הנחה] -> a small coloured tag and the text */
+  .ins { margin: 6px 0 2px 0; padding: 0 0 0 0; line-height: 1.5; }
+  .ins .tag { display: inline-block; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 0 7px;
+              margin-left: 7px; vertical-align: 1px; }
+  .ins.mfg .tag { background: #3a2c08; color: #f5c451; }
+  .ins.opt .tag { background: #0f3324; color: #5fe0a6; }
+  .ins.why .tag { background: #2a2147; color: #c4b2ff; }
+  .ins.warn .tag { background: #3b1518; color: #ff9a9f; }
+  .ins.asm .tag { background: #2c313b; color: #c4cad4; }
+  .ins.chg .tag { background: #1b2a55; color: #a9c0ff; }
 
   .card { margin-top: 8px; }
-  .card button { font: inherit; font-size: 12px; padding: 4px 16px; margin-left: 6px; border-radius: 6px;
-                 cursor: pointer; }
-  .ok { background: #38c8f0; color: #0d1117; border: 1px solid #38c8f0; font-weight: 600; }
-  .ok:hover { background: #5fd6f5; }
-  .no { background: transparent; color: #d7e0ea; border: 1px solid #3a4a5e; }
-  .no:hover { border-color: #7d8b9c; }
+  .card button { font-size: 12px; padding: 5px 14px; margin-left: 6px; border-radius: 7px; cursor: pointer; }
+  .ok { background: #4d7cff; color: #ffffff; border: 1px solid #4d7cff; font-weight: 600; }
+  .ok:hover { background: #6b92ff; }
+  .no { background: transparent; color: #e8ebf0; border: 1px solid #2c313b; }
+  .no:hover { border-color: #7a8291; }
+  .card .ghost { background: transparent; color: #a1a9b6; border: 1px solid transparent; }
+  .card .ghost:hover { color: #e8ebf0; }
   .sys { text-align: center; margin: 2px 0 14px 0; }
-  .sys span { font: 10px Consolas, monospace; color: #7d8b9c; background: #10161e; border: 1px solid #1f2a38;
+  .sys span { font-size: 11px; color: #a1a9b6; background: #1a1d24; border: 1px solid #2c313b;
               border-radius: 10px; padding: 2px 10px; }
 
-  /* working state: label + scanning bar + one live step line */
-  #busy { display: none; padding: 4px 12px 6px 12px; background: #0d1117; }
-  #busy .pill { font: 10px Consolas, monospace; letter-spacing: 1px; color: #38c8f0; }
-  #scan { height: 2px; background: #1a2330; overflow: hidden; margin-top: 4px; position: relative; }
-  #scan div { position: absolute; top: 0; height: 2px; width: 30%; background: linear-gradient(90deg,
-              rgba(56,200,240,0) 0%, #38c8f0 50%, rgba(56,200,240,0) 100%); animation: scan 1.4s linear infinite; }
-  @keyframes scan { 0% { right: -30%; } 100% { right: 100%; } }
-  .dot { animation: blink 1.2s infinite; }
-  .dot.d2 { animation-delay: .2s; } .dot.d3 { animation-delay: .4s; }
-  @keyframes blink { 0%, 80%, 100% { opacity: .2; } 40% { opacity: 1; } }
-  #step { font: 10px Consolas, monospace; color: #5d6b7c; direction: ltr; white-space: nowrap; overflow: hidden;
-          text-overflow: ellipsis; padding-top: 3px; }
-
-  /* input */
-  #bottom { padding: 8px 8px 4px 8px; border-top: 1px solid #1a2330; background: #10161e; }
-  #att { font-size: 11px; color: #f5a524; padding: 0 4px 4px 4px; }
-  #pill { display: flex; align-items: flex-end; border: 1px solid #2c3b4f; border-radius: 10px; padding: 3px 4px;
-          background: #0d1117; }
-  #pill.focus { border-color: #38c8f0; box-shadow: 0 0 0 1px rgba(56,200,240,.25), 0 0 12px rgba(56,200,240,.15); }
-  textarea { flex: 1; border: 0; outline: 0; resize: none; font: inherit; height: 40px; padding: 5px 4px;
-             background: transparent; color: #eef3f8; }
-  .cbtn { width: 30px; height: 30px; border-radius: 7px; border: 0; cursor: pointer; flex: none; font-size: 14px;
-          margin: 0 2px; }
-  #plus { background: #1c2633; color: #9fb0c3; }
-  #plus:hover { color: #38c8f0; }
-  #send { background: #38c8f0; color: #0d1117; font-size: 14px; }
-  #send:hover { background: #5fd6f5; }
-  #stop { background: #3a1a1d; color: #f87171; display: none; }
-  #chips { padding: 5px 2px 0 2px; white-space: nowrap; overflow: hidden; }
-  .chip { display: inline-block; font-size: 10px; color: #9fb0c3; border: 1px solid #2c3b4f; border-radius: 10px;
-          padding: 1px 8px; margin-left: 4px; cursor: pointer; background: #10161e; }
-  .chip:hover { color: #38c8f0; border-color: #38c8f0; }
-  #foot { font: 9px Consolas, monospace; color: #4f5d6d; text-align: center; padding: 4px 0 0 0; }
-
-  /* live steps while Claude works: one line per step, in plain words */
-  #steps { padding: 2px 0 0 0; }
-  .st { font-size: 11px; color: #9fb0c3; padding: 1px 0; white-space: nowrap; overflow: hidden;
-        text-overflow: ellipsis; }
-  .st .ico { display: inline-block; width: 14px; text-align: center; margin-left: 4px; }
-  .st.done .ico { color: #34d399; } .st.fail .ico { color: #f87171; } .st.fail { color: #fecaca; }
-  .st.now { color: #eef3f8; } .st.now .ico { color: #38c8f0; }
-  .spin { display: inline-block; width: 8px; height: 8px; border: 2px solid #38c8f0; border-right-color: transparent;
-          border-radius: 50%; animation: rot .8s linear infinite; vertical-align: -1px; }
+  /* working: one card with the steps in plain words, a step count, a clock and Stop. No scanning bar. */
+  #busy { display: none; margin: 0 12px 8px 12px; border: 1px solid #2c313b; border-radius: 10px; background: #1a1d24;
+          flex: none; }
+  #bhead { display: flex; align-items: center; padding: 9px 11px; }
+  #bhead .bt { flex: 1; font-weight: 600; }
+  #bhead .bn { font-size: 11px; color: #a1a9b6; margin-left: 10px; }
+  #elapsed { font: 12px Consolas, monospace; color: #a1a9b6; margin-left: 8px; }
+  #bstop { font-size: 12px; padding: 2px 10px; border-radius: 6px; border: 1px solid #2c313b; background: transparent;
+           color: #e8ebf0; cursor: pointer; }
+  #bstop:hover { border-color: #ff8a8f; color: #ff9a9f; }
+  .spin { display: inline-block; width: 9px; height: 9px; border: 2px solid #4d7cff; border-left-color: transparent;
+          border-radius: 50%; animation: rot .9s linear infinite; vertical-align: -1px; }
+  #bhead .spin { margin-left: 8px; }
   @keyframes rot { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-  .st.more { color: #5d6b7c; font-size: 10px; }
-  /* after a reply: "5 steps · 14 s" - click to see them */
-  .trace { font-size: 10px; color: #7d8b9c; cursor: pointer; margin: -8px 34px 12px 0; }
-  .trace:hover { color: #38c8f0; }
-  .trace-list { margin: -6px 34px 12px 0; padding: 4px 8px; border: 1px solid #1f2a38; border-radius: 6px;
-                background: #10161e; }
-  /* a plan Claude proposes before bigger work */
-  .plan { margin-top: 8px; border: 1px solid #23506a; border-radius: 6px; background: #0f1a24; padding: 6px 8px; }
-  .plan .ph { font-size: 10px; letter-spacing: 1px; color: #38c8f0; margin-bottom: 4px; }
+  #steps { border-top: 1px solid #2c313b; padding: 6px 11px 4px 11px; }
+  #steps:empty { display: none; }
+  .st { font-size: 12px; color: #a1a9b6; padding: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .st .ico { display: inline-block; width: 15px; height: 15px; line-height: 13px; text-align: center; margin-left: 7px;
+             border-radius: 50%; border: 1px solid #2c313b; font-size: 9px; box-sizing: border-box; vertical-align: 0; }
+  .st.done .ico { background: #3ecf8e; border-color: #3ecf8e; color: #0e1014; font-weight: 700; }
+  .st.fail .ico { background: #ff8a8f; border-color: #ff8a8f; color: #0e1014; }
+  .st.fail { color: #ffd0d2; }
+  .st.now { color: #e8ebf0; font-weight: 600; }
+  .st.now .ico { border-color: #4d7cff; }
+  .st.now .ico .spin { width: 7px; height: 7px; border-width: 1.5px; vertical-align: 1px; }
+  .st.more { color: #7a8291; font-size: 11px; }
+  #bnote { font-size: 11px; color: #7a8291; padding: 0 11px 8px 11px; line-height: 1.45; }
+  /* after a reply: "5 steps · 14 s · 2 to check" (click to see them), then copy / good / not good */
+  .tracerow { margin: -8px 32px 12px 0; overflow: hidden; }
+  .trace { font-size: 11px; color: #a1a9b6; cursor: pointer; }
+  .acts { float: left; }
+  .acts button { background: transparent; border: 0; color: #7a8291; cursor: pointer; font-size: 11px; width: 24px;
+                 height: 20px; border-radius: 5px; padding: 0; }
+  .acts button:hover { color: #e8ebf0; background: #22262e; }
+  .trace:before { content: "\2713"; color: #3ecf8e; margin-left: 5px; }
+  .trace:hover { color: #e8ebf0; }
+  .trace-list { margin: -6px 32px 12px 0; padding: 5px 9px; border: 1px solid #2c313b; border-radius: 8px;
+                background: #1a1d24; }
+  /* a plan proposed before bigger work */
+  .plan { margin-top: 8px; border: 1px solid #2c313b; border-radius: 8px; background: #121419; padding: 7px 9px; }
+  .plan .ph { font-size: 11px; font-weight: 600; color: #7fa2ff; margin-bottom: 4px; }
   .plan .pi { padding: 2px 0; }
-  .plan .pn { display: inline-block; min-width: 16px; color: #38c8f0; font-family: Consolas, monospace; }
-  .card .ghost { background: transparent; color: #9fb0c3; border: 1px solid #2c3b4f; }
-  /* the Pro offer (tab draws it; IE11: plain colours) */
-  .pro { margin: 0 34px 14px 0; padding: 10px 12px; border-radius: 10px; border: 1px solid #3b3a7a;
-         background: #121633; background-image: linear-gradient(135deg, #16224a 0%, #1d1640 100%); }
-  .pro-h { font-size: 13px; font-weight: 600; color: #eef3f8; margin-bottom: 4px; }
-  .pro-badge { display: inline-block; font: 9px Consolas, monospace; letter-spacing: 1.5px; color: #0d1117;
-               border-radius: 3px; padding: 1px 6px; margin-left: 7px; vertical-align: 1px;
-               background: linear-gradient(135deg, #f5c542 0%, #f59e0b 100%); }
-  .pro-t { font-size: 12px; color: #c3cee0; line-height: 1.55; }
-  .pro-p { font-size: 11px; color: #f5c542; margin-top: 5px; }
-  .pro .card button { padding: 5px 16px; }
-  .buy { background: #f5b42a; color: #0d1117; border: 1px solid #f5b42a; font-weight: 700; }
-  .buy:hover { background: #ffc94d; }
+  .plan .pn { display: inline-block; min-width: 16px; color: #7fa2ff; font-family: Consolas, monospace; }
+  /* the Pro offer: calm, one amber tag, no gradient */
+  .pro { margin: 0 32px 14px 0; padding: 10px 12px; border-radius: 10px; border: 1px solid #2c313b; background: #1a1d24; }
+  .pro-h { font-size: 13px; font-weight: 600; color: #e8ebf0; margin-bottom: 4px; }
+  .pro-badge { display: inline-block; font-size: 10px; font-weight: 700; color: #1a1400; border-radius: 3px;
+               padding: 0 6px; margin-left: 7px; vertical-align: 1px; background: #f0b429; }
+  .pro-t { font-size: 12px; color: #c4cad4; line-height: 1.55; }
+  .pro-p { font-size: 11px; color: #f0b429; margin-top: 5px; }
+  .pro .card button { padding: 5px 14px; }
+  .buy { background: #f0b429; color: #1a1400; border: 1px solid #f0b429; font-weight: 700; }
+  .buy:hover { background: #f5c451; }
   .pro-in { display: block; width: 94%; margin: 8px 0 2px 0; padding: 5px 8px; font: inherit; font-size: 12px;
-            color: #eef3f8; background: #0d1117; border: 1px solid #3b3a7a; border-radius: 6px; outline: 0; }
-  body.ltr .pro { margin: 0 0 14px 34px; }
-  body.ltr .pro-badge { margin-left: 0; margin-right: 7px; }
-  /* small menu under the ... button */
-  #menu { display: none; position: absolute; top: 40px; left: 6px; z-index: 5; background: #141b24;
-          border: 1px solid #2c3b4f; border-radius: 6px; padding: 4px 0; min-width: 170px; }
-  #menu div { padding: 6px 12px; cursor: pointer; font-size: 12px; }
-  #menu div:hover { background: #1c2633; color: #38c8f0; }
-  #menu .mdir { font-size: 10px; color: #7d8b9c; cursor: default; white-space: nowrap; overflow: hidden;
-                text-overflow: ellipsis; max-width: 220px; }
-  #menu .mdir:hover { background: transparent; color: #7d8b9c; }
-  #top { position: relative; }
-  #top .title .t2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+            color: #e8ebf0; background: #121419; border: 1px solid #2c313b; border-radius: 6px; outline: 0; }
 
   /* background agents: a flow chart and one card per agent, under the top bar */
-  #agbar { display: none; background: #0b1016; border-bottom: 1px solid #1a2330; padding: 4px 8px 6px 8px;
-           max-height: 230px; overflow-y: auto; }
+  #agbar { display: none; background: #0e1014; border-bottom: 1px solid #2c313b; padding: 6px 10px 6px 10px;
+           max-height: 230px; overflow-y: auto; flex: none; }
   #flow { text-align: center; }
-  .ag { padding: 3px 6px; margin: 2px 0; border: 1px solid #1f2a38; border-radius: 6px; background: #10161e;
+  .ag { padding: 5px 8px; margin: 3px 0; border: 1px solid #2c313b; border-radius: 8px; background: #1a1d24;
         cursor: pointer; overflow: hidden; }
-  .ag:hover { border-color: #2c3b4f; }
-  .ag .an { font-size: 12px; font-weight: 600; color: #eef3f8; }
-  .ag .ast { font-size: 10px; color: #9fb0c3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ag.failed .ast { color: #fecaca; }
+  .ag:hover { border-color: #4d7cff; }
+  .ag .an { font-size: 12px; font-weight: 600; color: #e8ebf0; }
+  .ag .ast { font-size: 11px; color: #a1a9b6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ag.failed .ast { color: #ffd0d2; }
   .dot2 { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin: 0 0 1px 6px; }
   .pulse { animation: blink 1.2s infinite; }
-  .ath { float: left; width: 42px; height: 32px; object-fit: cover; border-radius: 4px; margin-right: 6px;
-         border: 1px solid #233041; background: #0d1117; }
-  .adet { margin: -2px 4px 6px 4px; padding: 4px 8px; border-right: 2px solid #233041; font-size: 11px; }
-  .adet .atx { color: #b9c7d6; margin-top: 3px; }
-  .shot { display: block; max-width: 100%; margin-top: 6px; border-radius: 6px; border: 1px solid #233041;
-          background: #0d1117; }
-  body.ltr .dot2 { margin: 0 6px 1px 0; }
-  body.ltr .ath { float: right; margin-right: 0; margin-left: 6px; }
-  body.ltr .adet { border-right: 0; border-left: 2px solid #233041; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .3; } 40% { opacity: 1; } }
+  .ath { float: left; width: 42px; height: 32px; object-fit: cover; border-radius: 5px; margin-right: 6px;
+         border: 1px solid #2c313b; background: #121419; }
+  .adet { margin: -2px 4px 6px 4px; padding: 4px 8px; border-right: 2px solid #2c313b; font-size: 11px; }
+  .adet .atx { color: #c4cad4; margin-top: 3px; }
+  .shot { display: block; max-width: 100%; margin-top: 6px; border-radius: 8px; border: 1px solid #2c313b;
+          background: #121419; }
 
-  /* language flags (top bar): the active one bright, the other dimmed */
-  .flag { background: transparent; border: 1px solid transparent; border-radius: 3px; padding: 2px; margin: 0 1px;
-          cursor: pointer; opacity: .4; line-height: 0; }
-  .flag:hover { opacity: .8; }
-  .flag.on { opacity: 1; border-color: #2c3b4f; }
-  .flag svg { display: block; }
+  /* input */
+  #bottom { padding: 8px 10px 6px 10px; border-top: 1px solid #2c313b; background: #0e1014; flex: none; }
+  #att { font-size: 11px; color: #f0b429; padding: 0 4px 4px 4px; }
+  #pill { display: flex; align-items: flex-end; border: 1px solid #2c313b; border-radius: 10px; padding: 4px;
+          background: #1a1d24; }
+  #pill.focus { border-color: #4d7cff; }
+  textarea { flex: 1; border: 0; outline: 0; resize: none; font: inherit; height: 40px; padding: 5px 4px;
+             background: transparent; color: #e8ebf0; }
+  .cbtn { width: 30px; height: 30px; border-radius: 7px; border: 0; cursor: pointer; flex: none; font-size: 13px;
+          margin: 0 2px; }
+  #plus { background: transparent; color: #a1a9b6; }
+  #plus:hover { color: #e8ebf0; background: #22262e; }
+  #send { background: #4d7cff; color: #ffffff; }
+  #send:hover { background: #6b92ff; }
+  #stop { background: #3b1518; color: #ff9a9f; display: none; }
+  #chips { padding: 6px 0 0 0; white-space: nowrap; overflow: hidden; }
+  .chip { display: inline-block; font-size: 11px; color: #a1a9b6; border: 1px solid #2c313b; border-radius: 10px;
+          padding: 1px 9px; margin-left: 4px; cursor: pointer; background: transparent; }
+  .chip:hover { color: #e8ebf0; border-color: #4d7cff; }
+  #foot { font-size: 10px; color: #7a8291; text-align: center; padding: 5px 0 0 0; }
 
-  /* English: left-to-right. The rules above are written for Hebrew (accent on the right); mirror them here. */
+  /* English: left-to-right. The rules above are written for Hebrew (start on the right); mirror them here. */
+  body.ltr #logo { margin: 0 8px 0 4px; }
+  body.ltr .tbtn { margin-right: 0; margin-left: 2px; }
+  body.ltr #menu { left: auto; right: 6px; }
   body.ltr .av { margin-left: 0; margin-right: 8px; }
-  body.ltr .who .role, body.ltr .who span.tm { margin-right: 0; margin-left: 6px; }
-  body.ltr .msg { border-right: 1px solid #233041; border-left: 2px solid #38c8f0; }
-  body.ltr .row.me .msg { border-right-color: #2a3a4e; border-left-color: #6b7f96; }
-  body.ltr .msg.err { border-right-color: #5b2328; border-left-color: #f87171; }
+  body.ltr .who span.tm { margin-right: 0; margin-left: 6px; }
   body.ltr .li { padding-right: 0; padding-left: 12px; }
   body.ltr .li:before { right: auto; left: 2px; }
-  body.ltr .ins { border-right-width: 1px; border-right-color: #233041; border-left-width: 3px; }
-  body.ltr .ins.mfg { border-left-color: #f5a524; } body.ltr .ins.opt { border-left-color: #34d399; }
-  body.ltr .ins.why { border-left-color: #a78bfa; } body.ltr .ins.warn { border-left-color: #f87171; }
-  body.ltr .ins.asm { border-left-color: #7d8b9c; }
-  body.ltr .ins .tag, body.ltr #info .k { margin-left: 0; margin-right: 6px; }
+  body.ltr .ins .tag { margin-left: 0; margin-right: 7px; }
   body.ltr .card button { margin-left: 0; margin-right: 6px; }
   body.ltr .chip { margin-left: 0; margin-right: 4px; }
-  body.ltr .st .ico { margin-left: 0; margin-right: 4px; }
-  body.ltr .trace, body.ltr .trace-list { margin-right: 0; margin-left: 34px; }
-  body.ltr #menu { left: auto; right: 6px; }
+  body.ltr .st .ico { margin-left: 0; margin-right: 7px; }
+  body.ltr #bhead .spin { margin-left: 0; margin-right: 8px; }
+  body.ltr #bhead .bn, body.ltr #elapsed { margin-left: 0; margin-right: 8px; }
+  body.ltr .tracerow, body.ltr .trace-list { margin-right: 0; margin-left: 32px; }
+  body.ltr .acts { float: right; }
+  body.ltr .trace:before { margin-left: 0; margin-right: 5px; }
+  body.ltr .pro { margin: 0 0 14px 32px; }
+  body.ltr .pro-badge { margin-left: 0; margin-right: 7px; }
+  body.ltr .stc .protag { margin-left: 6px; margin-right: 0; }
+  body.ltr .dot2 { margin: 0 6px 1px 0; }
+  body.ltr .ath { float: right; margin-right: 0; margin-left: 6px; }
+  body.ltr .adet { border-right: 0; border-left: 2px solid #2c313b; }
+  body.ltr .trust .tl { padding: 2px 0 2px 18px; }
+  body.ltr .trust .tl:before { right: auto; left: 2px; }
+  body.ltr .trust .th svg { margin-left: 0; margin-right: 6px; }
+  body.ltr .stc { text-align: left; margin: 0 2% 7px 0; }
+  .stc.even { margin-left: 0; } body.ltr .stc.even { margin-right: 0; }
 </style>
 <script>
   function act(a) { document.getElementById('flag').value = a; }
@@ -229,46 +263,143 @@
   // quick prompts: fill the box (the user can edit before sending)
   function ask(t) { var r = document.getElementById('req'); r.value = t; r.focus(); }
 
-  // Two languages. Python keeps the same choice in settings.json ("lang") and opens the page as panel.html#he / #en.
-  // Keys here = the static labels; swpanel_taskpane.py TXT holds the lines Python writes into the chat.
+  // Two languages. Python keeps the same choice in settings.json ("lang") and opens the page as panel.html#he / #en
+  // (plus "-intro" until the short tour was seen once). Keys here = the static labels; swpanel_taskpane.py TXT holds
+  // the lines Python writes into the chat. Keep the two blocks with the same keys (tests/test_panel_text.py).
   var L = {
-    he: { dir: 'rtl', title: 'מהנדס Claude', folder: 'תיקיית שמירה', newchat: 'שיחה חדשה', file: 'צרף קובץ',
-          menu: 'עוד', working: 'עובד', dirnow: 'שומר ב:',
-          stop: 'עצור', send: 'שלח', ph: 'מה לעשות? (Enter שולח, Shift+Enter שורה חדשה)',
-          foot: 'Claude עלול לטעות - בדוק מידות חשובות מול ספק / שרטוט.',
+    he: { dir: 'rtl', title: 'סולסמית\'', folder: 'תיקיית שמירה', newchat: 'שיחה חדשה', file: 'צרף קובץ',
+          menu: 'עוד', pro: 'פרו', working: 'עובד על הבקשה', dirnow: 'שומר ב:', stepn: 'צעד ', bstop: 'עצור',
+          bnote: 'אפשר להמשיך לעבוד בסולידוורקס. החלונית לא תקפוץ קדימה; אם אצטרך תשובה, היא תחכה כאן.',
+          stop: 'עצור', send: 'שלח', ph: 'מה לעשות בקובץ הזה?',
+          foot: 'גם מהנדס טוב טועה לפעמים. בדוק מידות קריטיות מול השרטוט.',
+          wh: 'שלום, אני סולסמית\'.', ws: 'אני עובד בתוך הקובץ הפתוח שלך, ומחכה ברקע עד שתפנה אליי.',
+          tour: 'סיור קצר: מה אני יודע לעשות', later: 'אחר כך', close: 'סגור',
+          trh: 'מה אני רואה, ומה לא', trmore: 'פרטים מלאים',
+          trust: ['Claude עובד על המסמך הפתוח ועל תיקיית השמירה שבחרת.',
+                  'מה שכותבים עובר רק ל-Anthropic, דרך חשבון ה-Claude שלך. לא אלינו.',
+                  'השיחות נשמרות אצלך במחשב, וב-Anthropic לפי הגדרות החשבון שלך.',
+                  'שום עדכון לא מותקן בלי שתלחץ אישור.'],
+          slides: [['בוחרים וכותבים', 'בוחרים פאה, פיצ\'ר או רכיב, וכותבים במילים מה לשנות. בעברית או באנגלית.'],
+                   ['רואים כל צעד', 'בזמן העבודה מופיעה רשימת צעדים במילים פשוטות, עם שעון וכפתור עצירה.'],
+                   ['סוכנים ברקע', 'עבודה ארוכה, כמו שרטוט או בדיקת התנגשויות, רצה במקביל על עותק מוסתר.'],
+                   ['תובנות ייצור', 'בסוף כל תשובה: מה זה אומר לייצור, איפה לחסוך, ומה לבדוק פעמיים.']],
+          starters: [['בדיקת ייצור', 'איך הכי נכון לייצר, ומה לשנות', 'בדוק את החלק לייצור: באיזו שיטה הכי נכון לייצר אותו ומה כדאי לשנות', 0],
+                     ['הסבר את המודל', 'מה מניע מה, ואיך משנים', 'הסבר לי את המודל: מה מניע מה ואיך משנים אותו', 0],
+                     ['שרטוט ייצור', 'מבטים, מידות ורשימת חלקים', 'הכן שרטוט ייצור לחלק הפתוח: מבטים, מידות ורשימת חלקים', 0],
+                     ['פריסת פח', 'פריסה, קובץ חיתוך ועלות', 'פרוס את חלק הפח, הכן קובץ חיתוך והערכת עלות', 1]],
           chips: [['בדיקת ייצור', 'בדוק את החלק לייצור: באיזו שיטה הכי נכון לייצר אותו ומה כדאי לשנות'],
                   ['ייעול ועלות', 'איך להוזיל או לפשט את החלק / ההרכבה בלי לפגוע בתפקוד?'],
                   ['הסבר מודל', 'הסבר לי את המודל: מה מניע מה ואיך משנים אותו']] },
-    en: { dir: 'ltr', title: 'Claude engineer', folder: 'Save folder', newchat: 'New chat', file: 'Attach file',
-          menu: 'More', working: 'Working', dirnow: 'Saving to:',
-          stop: 'Stop', send: 'Send', ph: 'What should I do? (Enter sends, Shift+Enter new line)',
-          foot: 'Claude can make mistakes - check critical dimensions against the supplier / drawing.',
+    en: { dir: 'ltr', title: 'SolSmith', folder: 'Save folder', newchat: 'New chat', file: 'Attach file',
+          menu: 'More', pro: 'Pro', working: 'Working on it', dirnow: 'Saving to:', stepn: 'Step ', bstop: 'Stop',
+          bnote: 'Keep working in SolidWorks. This pane will not jump forward; if I need an answer, it waits here.',
+          stop: 'Stop', send: 'Send', ph: 'What should I do in this file?',
+          foot: 'Good engineers make mistakes too. Check critical dimensions against the drawing.',
+          wh: 'Hi, I am SolSmith.', ws: 'I work inside the file you have open, and wait in the background until you need me.',
+          tour: 'Quick tour: what I can do', later: 'Later', close: 'Close',
+          trh: 'What I see, and what I do not', trmore: 'Full details',
+          trust: ['Claude works on the open document and the save folder you chose.',
+                  'What you type goes only to Anthropic, through your Claude account. Not to us.',
+                  'Chats stay on this PC, and at Anthropic under your account settings.',
+                  'No update installs until you click to approve it.'],
+          slides: [['Select and say it', 'Select a face, feature or component and say in words what to change.'],
+                   ['See every step', 'While I work you see the steps in plain words, with a clock and a Stop button.'],
+                   ['Agents in the background', 'Long jobs, like a drawing or a clash check, run in parallel on a hidden copy.'],
+                   ['Manufacturing insight', 'Each answer ends with what it means for manufacturing, where to save, and what to check.']],
+          starters: [['Manufacturing check', 'Best way to make it, what to change', 'Check this part for manufacturing: which method suits it best and what should change', 0],
+                     ['Explain the model', 'What drives what, how to change it', 'Explain this model: what drives what and how to change it', 0],
+                     ['Production drawing', 'Views, dimensions, parts list', 'Make a production drawing of the open part: views, dimensions and a parts list', 0],
+                     ['Sheet metal flat', 'Flat pattern, cut file, cost', 'Flatten this sheet metal part, make a cut file and a cost estimate', 1]],
           chips: [['Manufacturing check', 'Check this part for manufacturing: which method suits it best and what should change'],
                   ['Cost & simplify', 'How can this part / assembly be made cheaper or simpler without hurting its function?'],
                   ['Explain model', 'Explain this model: what drives what and how to change it']] }
   };
-  var cur = 'he';
+  var cur = 'he', intro = false, slide = -1, stimer = null, t0 = 0, wasBusy = false;
   function byId(i) { return document.getElementById(i); }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function setLang(l) {
     if (!L[l]) { l = 'he'; }
     cur = l;
     var t = L[l], i, c = '';
     document.documentElement.dir = t.dir;
     document.documentElement.lang = l;
-    document.body.className = t.dir;
+    document.body.className = t.dir + (byId('welcome').style.display == 'block' ? ' fresh' : '');
     byId('t1txt').innerText = t.title;
     byId('bnew').title = t.newchat; byId('plus').title = t.file; byId('bmenu').title = t.menu;
     byId('m_folder').innerText = t.folder; byId('m_new').innerText = t.newchat; byId('m_file').innerText = t.file;
     byId('wk').innerText = t.working; byId('mdirk').innerText = t.dirnow;
+    byId('bstop').innerText = t.bstop; byId('bnote').innerText = t.bnote;
     byId('stop').title = t.stop; byId('send').title = t.send;
     byId('req').placeholder = t.ph;
     byId('foot').innerText = t.foot;
+    byId('wh').innerText = t.wh; byId('ws').innerText = t.ws;
+    byId('ttl').innerText = t.tour; byId('tlater').innerText = t.later;
+    byId('trh').innerText = t.trh; byId('trmore').innerText = t.trmore;
+    for (i = 0; i < t.trust.length; i++) { c += '<div class="tl">' + esc(t.trust[i]) + '</div>'; }
+    byId('trl').innerHTML = c; c = '';
+    for (i = 0; i < t.starters.length; i++) {
+      c += '<button class="stc' + (i % 2 ? ' even' : '') + '" onclick="ask(L[cur].starters[' + i + '][2])"><b>' + esc(t.starters[i][0]) +
+           (t.starters[i][3] ? '<span class="protag">' + t.pro + '</span>' : '') + '</b><span>' + esc(t.starters[i][1]) +
+           '</span></button>';
+    }
+    byId('starters').innerHTML = c; c = '';
     for (i = 0; i < t.chips.length; i++) {
       c += '<span class="chip" onclick="ask(L[cur].chips[' + i + '][1])">' + t.chips[i][0] + '</span>';
     }
     byId('chips').innerHTML = c;
     byId('fl_he').className = 'flag' + (l == 'he' ? ' on' : '');
     byId('fl_en').className = 'flag' + (l == 'en' ? ' on' : '');
+    if (slide >= 0) { showSlide(slide); }
+  }
+
+  // the short tour: four slides that turn by themselves, once. Seen (played to the end or closed) -> act('intro_seen').
+  function showSlide(n) {
+    var s = L[cur].slides, d = '', i;
+    slide = n;
+    byId('tart').style.display = 'none'; byId('tplay').style.display = 'none'; byId('tslide').style.display = 'block';
+    byId('sn').innerText = (n + 1) + ' / ' + s.length; byId('sh').innerText = s[n][0]; byId('sx').innerText = s[n][1];
+    for (i = 0; i < s.length; i++) { d += '<span class="tdot' + (i == n ? ' on' : '') + '"></span>'; }
+    byId('ttl').innerHTML = d;
+    byId('tlater').innerText = L[cur].close;
+  }
+  function playTour() {
+    showSlide(0);
+    stimer = setInterval(function () {
+      if (slide + 1 < L[cur].slides.length) { showSlide(slide + 1); } else { endTour(); }
+    }, 4200);
+  }
+  function endTour() {
+    if (stimer) { clearInterval(stimer); stimer = null; }
+    byId('tour').style.display = 'none';
+    if (slide >= 0) { act('intro_seen'); }
+    slide = -1;
+  }
+
+  // The first screen shows while the conversation has no request of yours yet (a new chat brings it back).
+  // The working card counts the steps Python writes into #steps and keeps its own clock.
+  function tick() {
+    var chat = byId('chat'), w = byId('welcome'), b = byId('busy'), busy = b.style.display == 'block', s, n;
+    var fresh = !chat.getElementsByClassName('me').length;
+    if ((w.style.display == 'block') != fresh) {
+      w.style.display = fresh ? 'block' : 'none';
+      document.body.className = L[cur].dir + (fresh ? ' fresh' : '');
+    }
+    if (busy && !wasBusy) { t0 = new Date().getTime(); }
+    wasBusy = busy;
+    if (busy) {
+      s = Math.floor((new Date().getTime() - t0) / 1000);
+      byId('elapsed').innerText = Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60);
+      n = byId('steps').getElementsByClassName('st').length - byId('steps').getElementsByClassName('more').length;
+      byId('bn').innerText = n > 0 ? L[cur].stepn + n : '';
+    }
+  }
+  // copy the last reply (IE11: window.clipboardData; elsewhere the async clipboard)
+  function copyLast() {
+    var m = byId('chat').getElementsByClassName('ai'), t;
+    if (!m.length) { return; }
+    t = m[m.length - 1].getElementsByClassName('msg')[0].innerText;
+    if (window.clipboardData) { window.clipboardData.setData('Text', t); }
+    else if (navigator.clipboard) { navigator.clipboard.writeText(t); }
   }
   function tog(el) { var n = el.nextSibling; if (n) { n.style.display = n.style.display == 'none' ? 'block' : 'none'; } }
   function menu(on) { byId('menu').style.display = on ? 'block' : 'none'; }
@@ -278,30 +409,23 @@
     if (t && t.id != 'bmenu' && !(t.parentNode && t.parentNode.id == 'bmenu')) { menu(false); }
   };
   function pickLang(l) { if (l != cur) { setLang(l); act('lang:' + l); } }
-  function fromHash() { setLang((location.hash || '#he').substring(1)); }
-  window.onload = fromHash;
+  function fromHash() {
+    var h = (location.hash || '#he').substring(1).split('-');
+    intro = h[1] == 'intro';
+    byId('tour').style.display = intro ? 'block' : 'none';
+    setLang(h[0]);
+  }
+  window.onload = function () { fromHash(); tick(); setInterval(tick, 500); };
   window.onhashchange = fromHash;
 </script>
 </head>
 <body>
 <div id="top">
-  <div id="logo">C</div>
-  <div class="title"><div class="t1"><span id="t1txt">מהנדס Claude</span> <span class="led"></span></div>
+  <svg id="logo" width="26" height="26" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12" fill="none" stroke="#e8ebf0" stroke-width="2"></circle><path d="M14 2 A12 12 0 0 1 14 26 Z" fill="#4d7cff"></path><line x1="14" y1="2" x2="14" y2="26" stroke="#e8ebf0" stroke-width="2"></line></svg>
+  <div class="title"><div class="t1"><span id="t1txt">סולסמית'</span></div>
     <div class="t2" id="sel">...</div></div>
-  <button class="flag on" id="fl_he" onclick="pickLang('he')" title="עברית">
-    <svg width="18" height="13" viewBox="0 0 220 160"><rect width="220" height="160" fill="#fff"/>
-      <rect y="15" width="220" height="25" fill="#0038b8"/><rect y="120" width="220" height="25" fill="#0038b8"/>
-      <polygon points="110,47 138.6,96.5 81.4,96.5" fill="none" stroke="#0038b8" stroke-width="6"/>
-      <polygon points="110,113 138.6,63.5 81.4,63.5" fill="none" stroke="#0038b8" stroke-width="6"/></svg></button>
-  <button class="flag" id="fl_en" onclick="pickLang('en')" title="English">
-    <svg width="18" height="13" viewBox="0 0 60 30" preserveAspectRatio="none">
-      <clipPath id="uk_s"><path d="M0,0 v30 h60 v-30 z"/></clipPath>
-      <clipPath id="uk_t"><path d="M30,15 h30 v15 z v15 h-30 z h-30 v-15 z v-15 h30 z"/></clipPath>
-      <g clip-path="url(#uk_s)"><path d="M0,0 v30 h60 v-30 z" fill="#012169"/>
-        <path d="M0,0 L60,30 M60,0 L0,30" stroke="#fff" stroke-width="6"/>
-        <path d="M0,0 L60,30 M60,0 L0,30" clip-path="url(#uk_t)" stroke="#C8102E" stroke-width="4"/>
-        <path d="M30,0 v30 M0,15 h60" stroke="#fff" stroke-width="10"/>
-        <path d="M30,0 v30 M0,15 h60" stroke="#C8102E" stroke-width="6"/></g></svg></button>
+  <button class="flag on" id="fl_he" onclick="pickLang('he')" title="עברית">עב</button>
+  <button class="flag" id="fl_en" onclick="pickLang('en')" title="English">EN</button>
   <button class="tbtn" id="bnew" onclick="act('new')" title="שיחה חדשה"><i class="ic">&#xE710;</i></button>
   <button class="tbtn" id="bmenu" onclick="menu(byId('menu').style.display != 'block')" title="עוד"><i class="ic">&#xE712;</i></button>
   <div id="menu">
@@ -313,25 +437,40 @@
   </div>
 </div>
 <div id="agbar"><div id="flow"></div><div id="agents"></div></div>
+<div id="welcome">
+  <div class="w-h" id="wh">שלום, אני סולסמית'.</div>
+  <div class="w-s" id="ws">אני עובד בתוך הקובץ הפתוח שלך, ומחכה ברקע עד שתפנה אליי.</div>
+  <div id="tour">
+    <svg id="tart" class="art" width="220" height="90" viewBox="0 0 220 90" aria-hidden="true"><g fill="none" stroke="#7a8291" stroke-width="1.2"><path d="M20 66 L100 30 L200 48 L120 84 Z"></path><path d="M20 66 L20 50 L100 14 L100 30"></path><path d="M100 14 L200 32 L200 48"></path><ellipse cx="110" cy="52" rx="16" ry="7"></ellipse><ellipse cx="152" cy="60" rx="9" ry="4"></ellipse></g></svg>
+    <button id="tplay" onclick="playTour()" title="&#9654;">&#9654;</button>
+    <div id="tslide"><div class="sn" id="sn"></div><div class="sh" id="sh"></div><div class="sx" id="sx"></div></div>
+    <div id="tbar"><span class="tt" id="ttl">סיור קצר: מה אני יודע לעשות</span><a id="tlater" onclick="endTour()">אחר כך</a></div>
+  </div>
+  <div class="trust">
+    <div class="th"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#3ecf8e" stroke-width="1.6" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg><span id="trh">מה אני רואה, ומה לא</span></div>
+    <div id="trl"></div>
+    <a id="trmore" onclick="act('privacy')">פרטים מלאים</a>
+  </div>
+  <div id="starters"></div>
+</div>
 <div id="chat"></div>
-<div id="busy"><span class="pill"><span id="wk">עובד</span><span class="dot">.</span><span class="dot d2">.</span><span class="dot d3">.</span></span>
-  <div id="scan"><div></div></div>
-  <div id="steps"></div></div>
+<div id="busy">
+  <div id="bhead"><span class="spin"></span><span class="bt" id="wk">עובד על הבקשה</span><span class="bn" id="bn"></span>
+    <span id="elapsed">0:00</span><button id="bstop" onclick="act('stop')">עצור</button></div>
+  <div id="steps"></div>
+  <div id="bnote">אפשר להמשיך לעבוד בסולידוורקס. החלונית לא תקפוץ קדימה; אם אצטרך תשובה, היא תחכה כאן.</div>
+</div>
 <div id="bottom">
   <div id="att"></div>
   <div id="pill">
     <button class="cbtn" id="plus" onclick="act('file')" title="צרף קובץ"><i class="ic">&#xE723;</i></button>
     <textarea id="req" onkeydown="return keyd(event)" onfocus="foc(1)" onblur="foc(0)"
-              placeholder="מה לעשות? (Enter שולח, Shift+Enter שורה חדשה)"></textarea>
+              placeholder="מה לעשות בקובץ הזה?"></textarea>
     <button class="cbtn" id="stop" onclick="act('stop')" title="עצור"><i class="ic">&#xE71A;</i></button>
     <button class="cbtn" id="send" onclick="act('send')" title="שלח"><i class="ic">&#xE725;</i></button>
   </div>
-  <div id="chips">
-    <span class="chip" onclick="ask('בדוק את החלק לייצור: באיזו שיטה הכי נכון לייצר אותו ומה כדאי לשנות')">בדיקת ייצור</span>
-    <span class="chip" onclick="ask('איך להוזיל או לפשט את החלק / ההרכבה בלי לפגוע בתפקוד?')">ייעול ועלות</span>
-    <span class="chip" onclick="ask('הסבר לי את המודל: מה מניע מה ואיך משנים אותו')">הסבר מודל</span>
-  </div>
-  <div id="foot">Claude עלול לטעות - בדוק מידות חשובות מול ספק / שרטוט.</div>
+  <div id="chips"></div>
+  <div id="foot">גם מהנדס טוב טועה לפעמים. בדוק מידות קריטיות מול השרטוט.</div>
 </div>
 <input type="hidden" id="flag" value="">
 </body>
