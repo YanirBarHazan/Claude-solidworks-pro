@@ -102,7 +102,7 @@ def call(cmd, args):
             args = list(args)
             i = 0
             while i < len(args):
-                if args[i] == "--timeout":
+                if args[i] in ("--timeout", "--doc"):
                     i += 2
                 elif args[i].startswith("--"):
                     i += 1
@@ -123,6 +123,26 @@ def call(cmd, args):
                 break
             data += chunk
     return json.loads(data.decode("utf-8"))
+
+
+DOC_COMMANDS = {k for k, v in contract.COMMANDS.items() if any(a["name"] == "--doc" for a in v["args"])}
+
+
+def bind_job(cmd, args, environ=None):
+    """The tab binds each request to the document that was active when the user sent it (SWX_JOB = a small json
+    file it rewrites per request). A command without --doc then works on THAT document, not on whatever the user
+    clicked meanwhile - they can go on working in another document without Claude following them there."""
+    env = os.environ if environ is None else environ
+    if cmd not in DOC_COMMANDS or "--doc" in args or not env.get("SWX_JOB") or env.get("SWX_PRIORITY") == "low":
+        return list(args)
+    try:
+        with open(env["SWX_JOB"], encoding="utf-8") as f:
+            path = (json.load(f) or {}).get("doc") or ""
+    except (OSError, ValueError):
+        return list(args)
+    if not path or not os.path.isfile(path):         # an unsaved new document has no path: the active one, as before
+        return list(args)
+    return list(args) + ["--doc", path]
 
 
 def _no_worker_hint():
@@ -188,7 +208,7 @@ if __name__ == "__main__":
     if len(sys.argv) < 2:
         print(__doc__)
         sys.exit(2)
-    r = call(sys.argv[1], sys.argv[2:])
+    r = call(sys.argv[1], bind_job(sys.argv[1], sys.argv[2:]))
     sys.stdout.reconfigure(encoding="utf-8")
     if r.get("printed"):
         print(r["printed"].rstrip())

@@ -1,7 +1,11 @@
 """Is there a newer version? Asked by the Claude tab at start and once a day; the user decides in the tab.
 
-    latest(fetch) -> {"version", "ref", "url", "notes"} or None    the newest published release (GitHub),
-                                                                   else the VERSION on main
+    latest(fetch) -> {"version", "ref", "url", "notes"} or None    the newest published release (GitHub), or
+                                                                   the VERSION on main when that is newer
+    main_moved(installed, fetch) -> info or None                   an install from main: has the skill changed on
+                                                                   main since the commit it was installed from?
+                                                                   (a merge that forgot to raise VERSION is still
+                                                                   offered - the logs: the new panel never was)
     newer(a, b) -> True when version a is newer than b             ("2.10.0" > "2.9.1")
     due(state, now) -> True when a check is due                    once a day, or after a "not now" day
     start_update(ref)                                              runs the installer for that release in its own
@@ -17,6 +21,9 @@ import urllib.request
 REPO = "YanirBarHazan/Claude-solidworks-pro"
 RELEASES = f"https://api.github.com/repos/{REPO}/releases/latest"
 MAIN_VERSION = f"https://raw.githubusercontent.com/{REPO}/main/skill/solidworks-api/VERSION"
+SKILL_COMMITS = f"https://api.github.com/repos/{REPO}/commits?path=skill/solidworks-api&sha=main&per_page=1"
+COMPARE = f"https://api.github.com/repos/{REPO}/compare/{{base}}...{{head}}"
+INSTALLED = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "INSTALLED_REF.json")
 DAY = 24 * 3600
 
 
@@ -38,22 +45,57 @@ def newer(a, b):
 
 
 def latest(fetch=_get):
-    """The newest published release; when the repository has none yet, the VERSION on main."""
+    """The newest published release; the VERSION on main instead when it is newer (main moved on and no release
+    was cut yet) or when there is no release."""
+    rel = main = None
     try:
         r = json.loads(fetch(RELEASES))
         if parse(r.get("tag_name")) and not r.get("draft") and not r.get("prerelease"):
-            return {"version": r["tag_name"].lstrip("v"), "ref": r["tag_name"], "url": r.get("html_url"),
-                    "notes": (r.get("body") or "")[:1500]}
+            rel = {"version": r["tag_name"].lstrip("v"), "ref": r["tag_name"], "url": r.get("html_url"),
+                   "notes": (r.get("body") or "")[:1500]}
     except Exception:
         pass
     try:
         v = fetch(MAIN_VERSION).strip()
         if parse(v):
-            return {"version": v, "ref": "main", "url": f"https://github.com/{REPO}/tree/main/docs/changelog",
+            main = {"version": v, "ref": "main", "url": f"https://github.com/{REPO}/tree/main/docs/changelog",
                     "notes": ""}
     except Exception:
         pass
-    return None
+    if rel and main and newer(main["version"], rel["version"]):
+        return main
+    return rel or main
+
+
+def installed_ref(path=INSTALLED):
+    """{"ref", "sha"} written by install.ps1 (the commit this copy came from), or {}."""
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def main_moved(installed, current, fetch=_get):
+    """An install from main (not a pinned release): the newest commit that changed the skill, when the installed
+    commit is behind it -> update info for ref "main", else None."""
+    sha, ref = (installed or {}).get("sha"), (installed or {}).get("ref") or ""
+    if not sha or (parse(ref) and ref.startswith("v")):         # a pinned release follows releases only
+        return None
+    try:
+        c = json.loads(fetch(SKILL_COMMITS))[0]
+        head = c["sha"]
+        if head.startswith(sha) or sha.startswith(head):
+            return None
+        if json.loads(fetch(COMPARE.format(base=sha, head=head))).get("status") != "ahead":
+            return None                                         # the install is newer, or the same skill
+        date = ((c.get("commit") or {}).get("committer") or {}).get("date", "")[:10]
+        return {"version": f"{current} ({date or head[:7]})", "ref": "main", "commit": head[:7],
+                "url": f"https://github.com/{REPO}/compare/{sha[:7]}...{head[:7]}",
+                "notes": ((c.get("commit") or {}).get("message") or "")[:300]}
+    except Exception:
+        return None
 
 
 def due(state, now=None):
@@ -63,8 +105,9 @@ def due(state, now=None):
     return "checked" not in state or now - state["checked"] >= DAY
 
 
-def check(current, state_path, fetch=_get, now=None, force=False):
-    """-> info dict when a newer version is out and the user has not put it off; writes the check time."""
+def check(current, state_path, fetch=_get, now=None, force=False, installed=None):
+    """-> info dict when a newer version is out (or, for an install from main, the skill changed on main since)
+    and the user has not put it off; writes the check time."""
     try:
         state = json.load(open(state_path, encoding="utf-8"))
     except (OSError, ValueError):
@@ -77,7 +120,9 @@ def check(current, state_path, fetch=_get, now=None, force=False):
     os.makedirs(os.path.dirname(state_path), exist_ok=True)
     with open(state_path, "w", encoding="utf-8") as f:
         json.dump(state, f)
-    return info if info and newer(info["version"], current) else None
+    if info and newer(info["version"], current):
+        return info
+    return main_moved(installed_ref() if installed is None else installed, current, fetch)
 
 
 def snooze(state_path, days=1, now=None):

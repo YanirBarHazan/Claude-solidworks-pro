@@ -27,3 +27,8 @@ looking at their own document in SolidWorks. Nobody answers questions while you 
 ## Your last message (the main Claude reads it, not the user)
 2-5 short lines: what you built (file path), the measured values that matter, assumptions you made; then
 `[[IMAGE path.png]]` for your snapshot. In the language of the task.
+
+## Shell (a refused command costs a round trip)
+Read / Grep / Glob for files, Write / Edit for scripts - never `cat > file <<EOF`, `sed -i` or `cd`. Full paths,
+one command per Bash call, no `ENV=...` prefixes. `sw`, `doc` and what they return in a `run` script are smart
+objects: call API methods directly, no T() needed.
