@@ -93,7 +93,7 @@ def test_bom_part_number_falls_back_to_the_file_name_and_notes_are_listed():
     t = {"name": "t", "path": "t", "config": "", "children": [node("bracket", notes=["lw"], material=None)]}
     sheets, s = bom.build_sheets(t, lang="en")
     assert sheets[0].rows[1][2] == "bracket" and not sheets[0].rtl
-    assert s["notes"] and "lightweight" in s["notes"][0]
+    assert s["notes"] and "lightweight" in s["notes"][0] and "bracket.SLDPRT" in s["notes"][0]   # the file, too
 
 
 def test_bom_workbook_round_trip(tmp_path):

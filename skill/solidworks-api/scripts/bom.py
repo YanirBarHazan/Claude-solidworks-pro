@@ -126,7 +126,7 @@ def build_sheets(tree, extra=(), lang="he", meta=None):
                      n.get("config") or "", h["asm"] if n.get("kind") == "assembly" else h["part"],
                      os.path.basename(n["path"])] + [first_prop(n.get("props"), (p,)) for p in extra])
         for note in n.get("notes") or ():
-            notes.append(f"{item} {part_number(n)}: {h.get(note, note)}")
+            notes.append(f"{item} {part_number(n)} ({os.path.basename(n['path'])}): {h.get(note, note)}")
     parts_head = ["#", h["pn"], h["desc"], h["total_qty"], h["mat"], h["mass"], h["tmass"], h["cfg"], h["file"]] \
         + list(extra)
     prow = [parts_head]
