@@ -183,6 +183,8 @@
   .pro .card button { padding: 5px 14px; }
   .buy { background: #f0b429; color: #1a1400; border: 1px solid #f0b429; font-weight: 700; }
   .buy:hover { background: #f5c451; }
+  .privacy { border-color: #2c5a4a; }
+  .privacy .li { margin: 3px 0; }
   .pro-in { display: block; width: 94%; margin: 8px 0 2px 0; padding: 5px 8px; font: inherit; font-size: 12px;
             color: #e8ebf0; background: #121419; border: 1px solid #2c313b; border-radius: 6px; outline: 0; }
 
@@ -268,7 +270,7 @@
   // the lines Python writes into the chat. Keep the two blocks with the same keys (tests/test_panel_text.py).
   var L = {
     he: { dir: 'rtl', title: 'סולסמית\'', folder: 'תיקיית שמירה', newchat: 'שיחה חדשה', file: 'צרף קובץ',
-          menu: 'עוד', pro: 'פרו', working: 'עובד על הבקשה', dirnow: 'שומר ב:', stepn: 'צעד ', bstop: 'עצור',
+          menu: 'עוד', pro: 'פרו', privacy: 'פרטיות ואבטחה', working: 'עובד על הבקשה', dirnow: 'שומר ב:', stepn: 'צעד ', bstop: 'עצור',
           bnote: 'אפשר להמשיך לעבוד בסולידוורקס. החלונית לא תקפוץ קדימה; אם אצטרך תשובה, היא תחכה כאן.',
           stop: 'עצור', send: 'שלח', ph: 'מה לעשות בקובץ הזה?',
           foot: 'גם מהנדס טוב טועה לפעמים. בדוק מידות קריטיות מול השרטוט.',
@@ -291,7 +293,7 @@
                   ['ייעול ועלות', 'איך להוזיל או לפשט את החלק / ההרכבה בלי לפגוע בתפקוד?'],
                   ['הסבר מודל', 'הסבר לי את המודל: מה מניע מה ואיך משנים אותו']] },
     en: { dir: 'ltr', title: 'SolSmith', folder: 'Save folder', newchat: 'New chat', file: 'Attach file',
-          menu: 'More', pro: 'Pro', working: 'Working on it', dirnow: 'Saving to:', stepn: 'Step ', bstop: 'Stop',
+          menu: 'More', pro: 'Pro', privacy: 'Privacy & security', working: 'Working on it', dirnow: 'Saving to:', stepn: 'Step ', bstop: 'Stop',
           bnote: 'Keep working in SolidWorks. This pane will not jump forward; if I need an answer, it waits here.',
           stop: 'Stop', send: 'Send', ph: 'What should I do in this file?',
           foot: 'Good engineers make mistakes too. Check critical dimensions against the drawing.',
@@ -327,6 +329,7 @@
     byId('t1txt').innerText = t.title;
     byId('bnew').title = t.newchat; byId('plus').title = t.file; byId('bmenu').title = t.menu;
     byId('m_folder').innerText = t.folder; byId('m_new').innerText = t.newchat; byId('m_file').innerText = t.file;
+    byId('m_privacy').innerText = t.privacy;
     byId('wk').innerText = t.working; byId('mdirk').innerText = t.dirnow;
     byId('bstop').innerText = t.bstop; byId('bnote').innerText = t.bnote;
     byId('stop').title = t.stop; byId('send').title = t.send;
@@ -433,6 +436,7 @@
     <div id="m_file" onclick="mact('file')">צרף קובץ</div>
     <div id="m_new" onclick="mact('new')">שיחה חדשה</div>
     <div id="m_agents" onclick="mact('agents_max')">סוכנים במקביל: 3</div>
+    <div id="m_privacy" onclick="mact('privacy')">פרטיות ואבטחה</div>
     <div class="mdir"><span id="mdirk">שומר ב:</span> <span id="dir" dir="ltr">...</span></div>
   </div>
 </div>

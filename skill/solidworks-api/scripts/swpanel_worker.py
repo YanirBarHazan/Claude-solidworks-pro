@@ -8,6 +8,7 @@ dispatch below accepts only those; status and cancel are answered at once by a r
 runs (swctl.py: stop, timeout, progress); tests/test_contracts.py keeps this file, swx.py, the MCP server and the tab's prompt in step with it.
 """
 import contextlib
+import hmac
 import io
 import itertools
 import json
@@ -612,6 +613,9 @@ class Worker:
         it raises swctl.Cancelled; stopped() then closes what it left open and lists what it built."""
         background = "--background" in args
         path = Worker.script_path(args)          # --timeout S is read by execute() (run_timeout)
+        path = os.path.abspath(path) if path else ""
+        if not (path.lower().endswith(".py") and os.path.isfile(path)):   # only a Python file on disk, nothing else
+            raise ValueError(f"run: not a .py file: {path}")
         ns = {"__name__": "__main__", "__file__": path, "sw": self.sw, "c": c, "swcad": swcad,
               "PartBuilder": swcad.PartBuilder, "T": T, "step": swctl.step}
         try:
@@ -736,6 +740,9 @@ class Worker:
             rep["cleanup_error"] = f"{type(e).__name__}: {e}"[:300]
         return rep
 
+MAX_REQUEST = 1 << 20      # a request is a command and a few arguments: more is not a client of ours
+
+
 def _read_line(conn):
     data = b""
     while not data.endswith(b"\n"):
@@ -743,6 +750,8 @@ def _read_line(conn):
         if not chunk:
             break
         data += chunk
+        if len(data) > MAX_REQUEST:
+            raise ValueError("request too large")
     return data
 
 
@@ -770,9 +779,9 @@ def reader(conn, token, jobs):
     thread; then watch the connection: when the caller goes away (its process was stopped or timed out) the
     command is cancelled if it is still running, dropped if it is still waiting."""
     try:
-        conn.settimeout(30)
+        conn.settimeout(10)              # a client that connects and sends nothing must not hold a thread
         req = json.loads(_read_line(conn).decode("utf-8"))
-        if req.get("token") != token:
+        if not hmac.compare_digest(str(req.get("token", "")).encode(), token.encode()):
             raise PermissionError("bad token")
         cmd, args = req["cmd"], req.get("args", [])
         contract.check(cmd, args)        # only the contract's commands: never an arbitrary method
@@ -886,7 +895,10 @@ def serve(worker=None):
             threading.Thread(target=reader, args=(conn, token, jobs), daemon=True).start()
     threading.Thread(target=accept, daemon=True).start()
 
-    with open(os.path.join(PANEL, "worker.json.tmp"), "w") as f:
+    tmp = os.path.join(PANEL, "worker.json.tmp")
+    # owner-only where the OS honours it (on Windows the profile folder's ACL already keeps other users out)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
         json.dump({"port": srv.getsockname()[1], "token": token, "pid": os.getpid()}, f)
     os.replace(os.path.join(PANEL, "worker.json.tmp"), os.path.join(PANEL, "worker.json"))
     while True:                          # one command at a time; COM stays on this thread

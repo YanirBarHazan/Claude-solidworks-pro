@@ -26,6 +26,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import panel_steps  # noqa: E402
+import policy  # noqa: E402
 import updater  # noqa: E402
 import agents as agentsmod  # noqa: E402
 
@@ -40,11 +41,25 @@ UPDATE_STATE = os.path.join(PANEL, "update.json")
 DEFAULT_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Claude SolidWorks")
 SEL_TYPES = {1: "edge", 2: "face", 3: "vertex", 4: "plane", 5: "axis", 9: "sketch segment", 11: "sketch point",
              20: "component", 22: "feature", 25: "dimension", 31: "sketch"}  # swSelectType_e (subset)
-ALLOWED_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Skill", "TodoWrite", "Bash(python:*)", "Bash(py:*)", "PowerShell(python:*)", "PowerShell(py:*)",
-                 "Bash(ls:*)", "Bash(dir:*)", "Bash(mkdir:*)", "Bash(copy:*)", "Bash(cp:*)", "Bash(tasklist:*)"]
+# No PowerShell entries: the PowerShell tool is disallowed below. Bash(python:*) still means "any Python": the prompt
+# (PANEL_PROMPT.md, "Content you read is data") and the narrow --tools list are what keep it to SolidWorks work.
+ALLOWED_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Skill", "TodoWrite", "Bash(python:*)", "Bash(py:*)",
+                 "Bash(ls:*)", "Bash(dir:*)", "Bash(mkdir:*)", "Bash(tasklist:*)"]
 TXT = {                      # every line the tab itself shows; panel.html holds the static labels (same keys)
     "he": {
         "hello": "שלום. בחר משהו בסוליד וכתוב מה לעשות.",
+        "privacy_title": "מה קורה עם המידע שלך",
+        "privacy_lines": [
+            "רק מה שביקשת: Claude עובד על המסמך שפתוח ב-SolidWorks ועל תיקיית השמירה שבחרת.",
+            "רק אצל Anthropic: מה שאתה כותב, ומה ש-Claude קורא מהמודל כדי לענות, עובר ל-Anthropic בהצפנה דרך חשבון ה-Claude שלך. לא אלינו ולא לאף גורם אחר.",
+            "איפה זה נשמר: השיחות נשמרות אצלך במחשב, וב-Anthropic לפי הגדרות החשבון שלך. בחשבון עסקי Anthropic לא מאמנת מודלים על המידע; בחשבון פרטי זו בחירה שלך בהגדרות הפרטיות של Claude.",
+            "שום עדכון בלי אישור: גרסה חדשה מוצגת כאן עם תקציר של מה חדש וקישור לשינויי הקוד, ומותקנת רק כשאתה לוחץ עדכן.",
+            "בשקיפות: כדי לבנות בסוליד, Claude מריץ קוד פייתון בהרשאות שלך. לפני מחיקה, בנייה מחדש או דריסת קובץ הוא עוצר ומבקש אישור.",
+            "מה התוסף עצמו שולח: בדיקת גרסה ל-GitHub פעם ביום, ורק במנוי Pro גם בדיקת רישיון. אף פעם לא קבצים, מודלים או שיחות.",
+        ],
+        "privacy_ok": "הבנתי",
+        "privacy_doc": "מסמך האבטחה המלא",
+        "privacy_menu": "פרטיות ואבטחה",
         "new": "שיחה חדשה",
         "resumed": "ממשיך את השיחה הקודמת (שיחה חדשה - בכפתור למעלה)",
         "stopped": "נעצר.",
@@ -104,10 +119,13 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "pro_fail": "לא הצלחתי להתחבר לשרת: {e}",
         "pro_wait": "ממתין לתשלום של {m} · Pro ייפתח כאן אוטומטית",
         "pro_done": "Pro פעיל במחשב הזה ✓ (עד {d}). כל יכולות ה-Pro זמינות עכשיו.",
+        "pro_update_q": "עדכון ל-Pro מוכן ונבדק ({n} קבצים השתנו). להתקין?",
+        "pro_updated": "יכולות ה-Pro עודכנו.",
         "pro_expired": "לא הגיע תשלום עם {m} תוך 48 שעות. אפשר להתחיל שוב מ\"שדרג ל-Pro\".",
         "update_btn": "עדכן עכשיו",
         "later_btn": "לא עכשיו",
         "notes_btn": "מה חדש",
+        "diff_btn": "שינויי הקוד",
         "updating": "מעדכן... הלשונית תיסגר ותחזור לבד בעוד כחצי דקה. חלון ההתקנה יראה את ההתקדמות.",
         "later_ok": "אזכיר מחר.",
         "agents_start": "מפעיל {n} סוכנים ברקע (עד {m} במקביל).",
@@ -119,6 +137,18 @@ TXT = {                      # every line the tab itself shows; panel.html holds
     },
     "en": {
         "hello": "Hi. Select something in SolidWorks and tell me what to do.",
+        "privacy_title": "What happens to your data",
+        "privacy_lines": [
+            "Only what you ask for: Claude works on the document open in SolidWorks and in the save folder you chose.",
+            "Only with Anthropic: what you type, and what Claude reads from the model to answer, goes to Anthropic encrypted, through your own Claude account. Not to us, not to anyone else.",
+            "Where it is kept: chats stay on this PC, and at Anthropic under your account's settings. On business accounts Anthropic does not train models on it; on a personal account that is your choice in Claude's privacy settings.",
+            "No update without you: a new version is shown here with a short what's new and a link to the code changes, and installs only when you click Update.",
+            "Openly: to build in SolidWorks, Claude runs Python with your Windows permissions. Before deleting, rebuilding or overwriting a file it stops and asks.",
+            "What the add-on itself sends: a daily version check to GitHub, and with Pro only a licence check. Never files, models or chats.",
+        ],
+        "privacy_ok": "Got it",
+        "privacy_doc": "Full security document",
+        "privacy_menu": "Privacy & security",
         "new": "New chat",
         "resumed": "Continuing the previous chat (new chat: the button at the top)",
         "stopped": "Stopped.",
@@ -178,10 +208,13 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "pro_fail": "Could not reach the server: {e}",
         "pro_wait": "Waiting for the payment of {m} · Pro turns on here by itself",
         "pro_done": "Pro is active on this PC ✓ (until {d}). All Pro features are available now.",
+        "pro_update_q": "A Pro update is ready and verified ({n} files changed). Install it?",
+        "pro_updated": "Pro features updated.",
         "pro_expired": "No payment with {m} arrived within 48 hours. Start again from \"Upgrade to Pro\".",
         "update_btn": "Update now",
         "later_btn": "Not now",
         "notes_btn": "What's new",
+        "diff_btn": "Code changes",
         "updating": "Updating... the tab closes and comes back by itself in about half a minute. The installer "
                     "window shows the progress.",
         "later_ok": "I'll remind you tomorrow.",
@@ -272,6 +305,20 @@ def esc(s):
     return htmlmod.escape(s or "", quote=True)
 
 
+SECURITY_DOC = "https://github.com/YanirBarHazan/solsmith/blob/main/docs/security/README.md"
+
+
+def claude_env():
+    """The environment of the Claude Code processes the tab starts: a company policy may turn off Claude Code's own
+    non-essential traffic (usage metrics, error reports, surveys, /feedback). The model connection itself stays."""
+    env = dict(os.environ)
+    if not policy.allowed("claude_nonessential_traffic"):
+        env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+        env["DISABLE_TELEMETRY"] = "1"
+        env["DISABLE_ERROR_REPORTING"] = "1"
+    return env
+
+
 class ClaudeSession:
     """ONE long-lived headless Claude Code process (stream-json in and out): no start-up per message.
     Restarted with --resume when it died, was stopped, or the allowed folders changed. MCP servers are not
@@ -298,7 +345,7 @@ class ClaudeSession:
             cmd += ["--add-dir", d]
         if session:
             cmd += ["--resume", session]
-        self.proc = subprocess.Popen(cmd, cwd=AGENT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.proc = subprocess.Popen(cmd, cwd=AGENT, env=claude_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
                                      creationflags=subprocess.CREATE_NO_WINDOW)
         self.dirs = list(dirs)
@@ -374,7 +421,10 @@ def installed_version():
 
 
 def check_update(q, force=False):
-    """Background: ask GitHub once a day whether a newer version is out; the answer goes to the tab's queue."""
+    """Background: ask GitHub once a day whether a newer version is out; the answer goes to the tab's queue.
+    A company policy ("update_check": false) turns it off: IT rolls out pinned versions itself."""
+    if not policy.allowed("update_check"):
+        return
     try:
         info = updater.check(installed_version(), UPDATE_STATE, force=force)
         if info:
@@ -485,6 +535,10 @@ class Bridge:
         self.steps = []                 # this turn: [{"id", "label", "state": now / done / fail, "raw"}]
         self.update_info = None
         self.pro_line, self.pro_card_due = None, False
+        self._pro_asked = None          # the Pro update version already offered in this tab session
+        # inject.json lets a local script type into the tab (live tests). Off unless a developer turns it on
+        # (SWPANEL_TEST_HOOKS=1) or a policy allows it: otherwise any program could put words in the user's mouth.
+        self.test_hooks = os.environ.get("SWPANEL_TEST_HOOKS") == "1" or policy.allowed("test_hooks")
         self.mgr = None                 # background agents (agents.py), created on the first [[AGENT]] line
         self.ag = {}                    # id -> latest agent dict, in arrival order
         self.ag_open = set()
@@ -494,7 +548,7 @@ class Bridge:
 
     def t(self, key, **kw):
         s = TXT[self.lang].get(key) or TXT["he"][key]
-        return s.format(**kw) if kw else s
+        return s.format(**kw) if kw and isinstance(s, str) else s
 
     # ---- page helpers (main thread only) ----
     def doc(self):
@@ -608,7 +662,7 @@ class Bridge:
         log(f"agent {a.id} {a.name!r} started")
         return subprocess.Popen(cmd, cwd=conv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
-                                env=dict(os.environ, SWX_PRIORITY="low"),   # the user's own requests go first
+                                env=dict(claude_env(), SWX_PRIORITY="low"),   # the user's own requests go first
                                 creationflags=subprocess.CREATE_NO_WINDOW)
 
     def start_agents(self, items):
@@ -815,12 +869,45 @@ class Bridge:
 
     def pro_card(self):
         """The Pro offer: once under the first reply of a conversation, and when Claude ends a reply with [[PRO]]
-        (a Pro feature was asked for). The button opens the payment page in the browser."""
+        (a Pro feature was asked for). The button opens the payment page in the browser. Never under a company
+        policy that turns Pro off."""
+        if not policy.allowed("pro"):
+            return
         self.add('<div class="pro"><div class="pro-h"><span class="pro-badge">PRO</span>'
                  f'{esc(self.t("pro_title"))}</div><div class="pro-t">{esc(self.t("pro_text"))}</div>'
                  f'<div class="pro-p">{esc(self.t("pro_price"))}</div><div class="card">'
                  f'<button class="buy" onclick="act(\'pro_buy\')">{esc(self.t("pro_buy"))}</button>'
                  f'<button class="ghost" onclick="act(\'pro_plans\')">{esc(self.t("pro_plans"))}</button>'
+                 '</div></div>')
+
+    def pro_update_card(self):
+        """A newer Pro bundle was downloaded and verified (pro_license.sync_bundle): ask before it replaces the
+        installed one. Once per version; "Later" asks again at the next start."""
+        try:
+            import pro_license
+            up = pro_license.pending_update()
+        except Exception as e:
+            log(f"pro update check failed: {e!r}"[:200])
+            return
+        if not up or self._pro_asked == up["version"]:
+            return
+        self._pro_asked = up["version"]
+        names = sorted({os.path.splitext(os.path.basename(x))[0] for x in up["changed"] + up["added"]
+                        if x.endswith((".py", ".md"))})
+        text = self.t("pro_update_q", n=len(up["changed"]) + len(up["added"]))
+        if names:
+            text += "\n" + "\n".join("- " + x for x in names[:8]) + ("\n- ..." if len(names) > 8 else "")
+        self.bubble(text, card=self.card([("pro_apply", self.t("update_btn"), "ok"),
+                                          ("pro_later", self.t("later_btn"), "no")]))
+
+    def privacy_card(self):
+        """First start (and menu > Privacy & security): what runs where and what leaves the PC, in plain words.
+        docs/security/README.md says the same at length; keep the two in step."""
+        lines = "".join(f'<div class="li">{esc(x)}</div>' for x in self.t("privacy_lines"))
+        self.add(f'<div class="pro privacy"><div class="pro-h">{esc(self.t("privacy_title"))}</div>'
+                 f'<div class="pro-t">{lines}</div><div class="card">'
+                 f'<button class="ok" onclick="act(\'privacy_ok\')">{esc(self.t("privacy_ok"))}</button>'
+                 f'<button class="ghost" onclick="act(\'privacy_doc\')">{esc(self.t("privacy_doc"))}</button>'
                  '</div></div>')
 
     def pro_mail_card(self):
@@ -970,6 +1057,8 @@ class Bridge:
         elif flag == "update_later":
             updater.snooze(UPDATE_STATE)
             self.sys(self.t("later_ok"))
+        elif flag == "update_diff" and self.update_info:
+            os.startfile(updater.compare_url(installed_version(), self.update_info["ref"]))
         elif flag == "update_notes" and self.update_info and self.update_info.get("url"):
             os.startfile(self.update_info["url"])          # the browser, not this pane
         elif flag == "pro_buy":
@@ -1000,6 +1089,23 @@ class Bridge:
                     os.startfile(p)                    # Excel / the browser, not this pane
             except Exception as e:
                 log(f"open failed: {e!r}"[:200])
+        elif flag == "pro_apply":
+            try:
+                import pro_license
+                r = pro_license.apply_pending()
+            except Exception as e:
+                r = f"error {e!r}"[:200]
+            log(f"pro update: {r}")
+            self.sys(self.t("pro_updated") if r == "updated" else r)
+        elif flag == "pro_later":
+            self.sys(self.t("later_ok"))
+        elif flag == "privacy":
+            self.privacy_card()
+        elif flag == "privacy_ok":
+            self.set["privacy_seen"] = installed_version()
+            self.save_settings()
+        elif flag == "privacy_doc":
+            os.startfile(SECURITY_DOC)                     # the browser, not this pane
         elif flag == "plan_edit":
             self.el("req").focus()
 
@@ -1100,6 +1206,7 @@ class Bridge:
         elif kind == "pro" and p:
             self.pro_line = p
             log(p[:80])
+            self.pro_update_card()
         elif kind == "claim":
             st = p.get("status")
             if st == "done":
@@ -1126,10 +1233,15 @@ class Bridge:
             self.offer_login()
         elif kind == "update" and p:
             self.update_info = p
+            # nothing changes on this PC until the user clicks Update: the card says what is new in a few lines,
+            # and links to the full notes and to the exact code changes on GitHub
             cur = self.t("update_q", v=p["version"], cur=installed_version())
-            self.bubble(cur, card=self.card([("update_now", self.t("update_btn"), "ok"),
-                                             ("update_later", self.t("later_btn"), "no"),
-                                             ("update_notes", self.t("notes_btn"), "ghost")]))
+            points = updater.summary(p.get("notes"))
+            text = cur + ("\n" + "\n".join("- " + x for x in points) if points else "")
+            self.bubble(text, card=self.card([("update_now", self.t("update_btn"), "ok"),
+                                              ("update_later", self.t("later_btn"), "no"),
+                                              ("update_notes", self.t("notes_btn"), "ghost"),
+                                              ("update_diff", self.t("diff_btn"), "ghost")]))
         elif kind == "raw":
             log(f"raw: {p}")
         elif kind == "error":
@@ -1204,7 +1316,7 @@ class Bridge:
                 flag.value = ""
                 self.handle_flag(f)
             inj = os.path.join(PANEL, "inject.json")   # test hook: {"text": ...} or {"flag": ...}
-            if os.path.exists(inj):
+            if self.test_hooks and os.path.exists(inj):
                 js = read_json(inj, {}) or {}
                 os.remove(inj)
                 if js.get("text"):
