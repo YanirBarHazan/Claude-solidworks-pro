@@ -46,6 +46,8 @@ Before any design work call engineering_guide("index") once and follow it. The r
 7. A tool before a script: run_script only for what no tool does. Keep scripts short; call step("what", i, n)
    between steps of a long one. A stopped script (cancel, timeout) leaves what it built: report it, ask.
 8. Two failed attempts at the same step: stop, say what you tried and what failed, and ask.
+9. Company standards first: before choosing a material, bend radius, tolerance, fastener, finish or weld, call
+   company_knowledge_search (Pro, local) and quote the rule with its source. Nothing found: say so.
 Units: mm, mm2, mm3, kg."""
 
 server = MCPServer(name="solidworks", title="SolidWorks (Claude x SolidWorks)", instructions=INSTRUCTIONS,
@@ -209,6 +211,76 @@ def engineering_guide(section: str = "index") -> str:
     if section == "index":
         text += "\n\n## Sections of engineering_guide\n" + ", ".join(GUIDE)
     return text
+
+
+# ---------------------------------------------------------------- company knowledge (Pro, local only)
+# The index and its code live in the Pro bundle (pro/knowledge). It runs in this process, reads only files on this
+# PC and sends nothing anywhere; without Pro the tools answer with one line saying so.
+
+KB_DIR = os.path.join(SKILL, "pro", "knowledge")
+KB_OFF = ("Company knowledge is a SolSmith Pro feature and Pro is not active on this PC. "
+          "Answer from general engineering practice and say that no company standard was checked.")
+
+
+def _kb():
+    if not os.path.isfile(os.path.join(KB_DIR, "knowledge.py")):
+        raise ToolError(KB_OFF)
+    if KB_DIR not in sys.path:
+        sys.path.insert(0, KB_DIR)
+    try:
+        import knowledge
+    except Exception as e:  # noqa: BLE001 - ProRequired from the licence guard, or a broken bundle
+        raise ToolError(KB_OFF if type(e).__name__ == "ProRequired" else f"company knowledge unavailable: {e}")
+    return knowledge
+
+
+def _kb_run(fn):
+    try:
+        return fn()
+    except Exception as e:  # noqa: BLE001
+        if type(e).__name__ == "KbError":
+            raise ToolError(str(e))
+        raise
+
+
+@server.tool(name="company_knowledge_search", annotations=READ,
+             description="Search the company's own standards, procedures and tables (local index on this PC) "
+                         "before choosing a material, bend radius, tolerance, fastener, finish or weld, and when the "
+                         "user says 'our standard'. Words in Hebrew or English; try a second wording if nothing "
+                         "fits. Each hit: [id] file, page/sheet, heading, snippet. Quote the rule and name the "
+                         "source. kind: pdf / docx / xlsx / pptx / md / txt / csv.")
+def company_knowledge_search(query: str, kind: str | None = None, limit: int = 8) -> str:
+    k = _kb()
+    return _kb_run(lambda: k.format_search(k.search(query, limit=max(1, min(limit, 30)), kind=kind)))
+
+
+@server.tool(name="company_knowledge_get", annotations=READ,
+             description="The full text of a company_knowledge_search hit (by its [id]), with file and page; "
+                         "context=1 adds the passage before and after.")
+def company_knowledge_get(id: int, context: int = 0) -> str:
+    k = _kb()
+    return _kb_run(lambda: json.dumps(k.get(id, context=max(0, min(context, 3))), ensure_ascii=False, indent=1))
+
+
+@server.tool(name="company_knowledge_status", annotations=READ,
+             description="Which folders the company knowledge index covers, how many files, last update, "
+                         "skipped files and why.")
+def company_knowledge_status() -> str:
+    k = _kb()
+    return _kb_run(lambda: k.format_status(k.status()))
+
+
+@server.tool(name="company_knowledge_scan", annotations=CHANGE,
+             description="Update the company knowledge index (only new or changed files are read). add_folder: a "
+                         "folder the user asked to include, indexed from now on. Reads files only; changes none.")
+async def company_knowledge_scan(add_folder: str | None = None) -> str:
+    k = _kb()
+
+    def go():
+        if add_folder:
+            k.add_folder(add_folder)
+        return json.dumps(k.scan(), ensure_ascii=False)
+    return await asyncio.to_thread(_kb_run, go)
 
 
 if __name__ == "__main__":
