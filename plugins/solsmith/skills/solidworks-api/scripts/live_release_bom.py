@@ -22,6 +22,7 @@ sys.path.insert(0, HERE)
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Claude SolidWorks",
                    "live_release_" + time.strftime("%Y%m%d-%H%M%S"))
 RESULTS = []
+CLEANUP = []        # paths of the documents this test made: closed at the end, also after a failure
 
 
 def step(text, ok, detail=""):
@@ -32,7 +33,22 @@ def step(text, ok, detail=""):
         finish(1)
 
 
+def close_own():
+    try:
+        import sw_common as c
+        from sw_common import T
+        sw = c.connect()
+        for p in CLEANUP:
+            d = sw.GetOpenDocumentByName(p)
+            if d is not None:
+                sw.CloseDoc(T(d, "IModelDoc2").GetTitle())
+    except Exception as e:
+        print(f"cleanup: {e!r}")
+
+
 def finish(code):
+    if code:
+        close_own()
     with open(os.path.join(OUT, "result.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(RESULTS) + "\n")
     sys.exit(code)
@@ -52,6 +68,7 @@ def part(sw, name, build, material=None, **kv):
         pb.material(material)
     props(pb.doc, **kv)
     path = pb.save(os.path.join(OUT, name + ".SLDPRT"))
+    CLEANUP.append(path)
     return path, pb.doc.GetTitle()
 
 
@@ -100,6 +117,7 @@ def main():
     doc, _asm, comps = asmtools.place(sw, [(p_plate, ident, (0, 0, 0)), (p_block, ident, (0, 0, 0)),
                                            (p_block, ident, (200, 200, 0)), (p_pin, ident, (0, 0, -8))], asm_path)
     made.append(doc.GetTitle())
+    CLEANUP.insert(0, asm_path)
     step("test assembly saved", os.path.exists(asm_path), asm_path)
 
     # pre-release check through the worker, on the test assembly by path

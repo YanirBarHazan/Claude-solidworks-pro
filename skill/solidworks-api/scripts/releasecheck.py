@@ -189,22 +189,49 @@ def _doc_facts(T, doc, cfg=""):
     return facts
 
 
-def _interference(T, asm):
-    mgr = T(asm.InterferenceDetectionManager, "IInterferenceDetectionMgr")
-    mgr.TreatCoincidenceAsInterference = False
-    mgr.IncludeMultibodyPartInterferences = False
-    pairs = {}
+def _manager(T, asm):
+    m = asm.InterferenceDetectionManager
+    return T(m, "IInterferenceDetectionMgr") if m is not None else None
+
+
+def _interference(sw, T, doc):
+    """Interfering pairs, or None when SolidWorks gives no detection manager. Live 2026-12-09: an assembly opened
+    hidden by path (--doc, a background agent) has none; it is shown for the check and hidden again, and the user's
+    active document comes back."""
+    asm = T(doc, "IAssemblyDoc")
+    mgr = _manager(T, asm)
+    shown, user = False, None
+    if mgr is None and not doc.Visible:
+        import sw_common as c
+        user = c.active_title(sw)
+        try:
+            doc.Visible = True
+            sw.ActivateDoc3(doc.GetTitle(), False, 0, 0)
+            shown = True
+            mgr = _manager(T, asm)
+        except Exception:
+            mgr = None
     try:
-        for itf in (mgr.GetInterferences() or ()):
-            itf = T(itf, "IInterference")
-            comps = [T(c, "IComponent2") for c in itf.Components]
-            key = tuple(sorted(c.Name2 for c in comps))
-            p = pairs.setdefault(key, {"components": list(key), "paths": sorted({os.path.basename(c.GetPathName())
-                                                                                for c in comps}), "mm3": 0.0})
-            p["mm3"] += itf.Volume / MM ** 3
+        if mgr is None:
+            return None
+        mgr.TreatCoincidenceAsInterference = False
+        mgr.IncludeMultibodyPartInterferences = False
+        pairs = {}
+        try:
+            for itf in (mgr.GetInterferences() or ()):
+                itf = T(itf, "IInterference")
+                comps = [T(c, "IComponent2") for c in itf.Components]
+                key = tuple(sorted(c.Name2 for c in comps))
+                p = pairs.setdefault(key, {"components": list(key), "paths": sorted({os.path.basename(c.GetPathName())
+                                                                                    for c in comps}), "mm3": 0.0})
+                p["mm3"] += itf.Volume / MM ** 3
+        finally:
+            mgr.Done()
+        return sorted(pairs.values(), key=lambda p: -p["mm3"])
     finally:
-        mgr.Done()
-    return sorted(pairs.values(), key=lambda p: -p["mm3"])
+        if shown:
+            import sw_common as c
+            c.hide_for_background(sw, doc, user)
 
 
 def run(sw, doc, required=("@pn", "@desc"), interference=True, lang="he", step=None):
@@ -314,10 +341,19 @@ def run(sw, doc, required=("@pn", "@desc"), interference=True, lang="he", step=N
         if interference:
             say("interference detection", 3, 4)
             was_clean = not doc.GetSaveFlag()
-            pairs = _interference(T, asm)
+            pairs = _interference(sw, T, doc)
+            if pairs is None:
+                checks.append(check("interference", "info", "לא נבדקו: פתח את ההרכבה בחלון והרץ שוב" if he else
+                                    "not checked: open the assembly in a window and run again"))
+                pairs = []
+                skip_itf = True
+            else:
+                skip_itf = False
             bad, designed = classify_interference(pairs)
             fmt = (lambda p: f"{' / '.join(p['components'])}: {p['mm3']:.1f} mm³")
-            if bad:
+            if skip_itf:
+                pass
+            elif bad:
                 st, s = "warn", pl(len(bad), he, "זוג אחד מתנגש", "זוגות מתנגשים", "interfering pair", "interfering pairs")
             elif designed:
                 st, s = "info", (pl(len(designed), he, "זוג אחד עם מחבר", "זוגות עם מחבר", "pair with a fastener",
@@ -325,8 +361,9 @@ def run(sw, doc, required=("@pn", "@desc"), interference=True, lang="he", step=N
                                                                  else " (probably a designed thread / press fit)"))
             else:
                 st, s = "pass", ("אין התנגשויות" if he else "none")
-            checks.append(check("interference", st, s, [fmt(p) for p in bad] +
-                                [("מתוכנן כנראה: " if he else "probably designed: ") + fmt(p) for p in designed]))
+            if not skip_itf:
+                checks.append(check("interference", st, s, [fmt(p) for p in bad] + [
+                    ("מתוכנן כנראה: " if he else "probably designed: ") + fmt(p) for p in designed]))
             if was_clean and doc.GetSaveFlag():
                 checks[-1]["note"] = "the interference tool marked the assembly changed; nothing changed"
         else:
