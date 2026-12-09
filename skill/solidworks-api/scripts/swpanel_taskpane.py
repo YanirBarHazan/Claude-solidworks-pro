@@ -75,6 +75,15 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "trace": "{n} שלבים · {s:.0f} שנ'",
         "trace_tokens": " · {k:.0f}K טוקנים",
         "warn_n": "{n} לבדיקה",
+        "hist_head": "שיחות קודמות",
+        "hist_none": "אין עדיין שיחות קודמות במחשב הזה.",
+        "hist_open": "חוזר לשיחה: {t}",
+        "logout_q": "להתנתק מחשבון Claude במחשב הזה? זה מנתק גם את Claude Code בטרמינל. אפשר להתחבר שוב בכל רגע.",
+        "logout_btn": "התנתק",
+        "logout_done": "התנתקת מחשבון Claude.",
+        "logout_fail": "ההתנתקות לא הצליחה: {e}",
+        "close_q": "לסגור את הלשונית? היא תחזור בכניסה הבאה לווינדוס, או בהפעלה של קיצור הדרך של סולסמית'.",
+        "close_btn": "סגור את הלשונית",
         "fb_up": "טוב",
         "fb_down": "לא טוב",
         "copy": "העתק",
@@ -149,6 +158,15 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "trace": "{n} steps · {s:.0f} s",
         "trace_tokens": " · {k:.0f}K tokens",
         "warn_n": "{n} to check",
+        "hist_head": "Previous chats",
+        "hist_none": "No previous chats on this PC yet.",
+        "hist_open": "Back to: {t}",
+        "logout_q": "Sign out of your Claude account on this PC? This also signs out Claude Code in the terminal. You can sign in again any time.",
+        "logout_btn": "Sign out",
+        "logout_done": "Signed out of Claude.",
+        "logout_fail": "Sign-out failed: {e}",
+        "close_q": "Close the tab? It comes back at your next Windows sign-in, or when you run the SolSmith shortcut.",
+        "close_btn": "Close the tab",
         "fb_up": "Good",
         "fb_down": "Not good",
         "copy": "Copy",
@@ -940,6 +958,7 @@ class Bridge:
             self.set.pop("session", None)
             self.save_settings()
             self.el("chat").innerHTML = ""
+            self.show_recent()
             self.sys(self.t("new"))
         elif flag == "folder":
             self.pick_folder()
@@ -986,6 +1005,33 @@ class Bridge:
                 os.startfile(pro_license.PLANS_URL)
             except Exception as e:
                 log(f"pro link failed: {e!r}"[:200])
+        elif flag == "history":
+            self.history_card()
+        elif flag.startswith("resume:"):
+            sid = flag[7:]
+            if any(c["sid"] == sid for c in self.conversations(1000)):
+                self.resume(sid)
+        elif flag == "logout":
+            self.bubble(self.t("logout_q"), card=self.card([("logout_yes", self.t("logout_btn"), "ok"),
+                                                            ("noop", self.t("later_btn"), "no")]))
+        elif flag == "logout_yes" and self.exe:
+            if self.run_ and self.run_.is_alive():
+                self.run_.kill()
+            try:
+                r = subprocess.run([self.exe, "auth", "logout"], capture_output=True, encoding="utf-8",
+                                   errors="replace", timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+                ok = r.returncode == 0
+                self.sys(self.t("logout_done") if ok else self.t("logout_fail", e=(r.stdout + r.stderr).strip()[:120]))
+            except Exception as e:
+                self.sys(self.t("logout_fail", e=repr(e)[:120]))
+            log("logout")
+            self.offer_login()
+        elif flag == "close":
+            self.bubble(self.t("close_q"), card=self.card([("close_yes", self.t("close_btn"), "ok"),
+                                                           ("noop", self.t("later_btn"), "no")]))
+        elif flag == "close_yes":
+            log("closed by the user")
+            open(STOP, "w").close()          # the tab and the watcher end; the sign-in shortcut starts them again
         elif flag in ("fb:up", "fb:down"):
             # a thumb under a reply: kept in the local chat log only (nothing is sent anywhere)
             self.chatlog("feedback", flag[3:] + " | " + (self.last_request or "")[:200])
@@ -1160,6 +1206,55 @@ class Bridge:
         self.sys(self.t("login_wait"))
         self.login_poll = time.time()
 
+    def conversations(self, limit=12):
+        """Earlier chats from the local chat log, newest first: [{"sid", "title" (first request), "t" (last time)}].
+        Claude Code keeps each conversation, so any of them can be resumed (--resume)."""
+        convs = {}
+        try:
+            for l in open(os.path.join(PANEL, "chat.log.jsonl"), encoding="utf-8"):
+                try:
+                    d = json.loads(l)
+                except ValueError:
+                    continue
+                sid = d.get("session")
+                if not sid or d.get("who") not in ("user", "claude"):
+                    continue
+                c = convs.setdefault(sid, {"sid": sid, "title": "", "t": ""})
+                if d["who"] == "user" and not c["title"]:
+                    c["title"] = " ".join((d.get("text") or "").split())[:70]
+                c["t"] = d.get("t", "")
+        except OSError:
+            return []
+        rows = sorted((c for c in convs.values() if c["title"]), key=lambda c: c["t"], reverse=True)
+        return rows[:limit]
+
+    def show_recent(self):
+        """The first screen's short list of earlier chats (the page shows it only while the chat is empty)."""
+        cur = self.set.get("session")
+        rows = [c for c in self.conversations(4) if c["sid"] != cur][:3]
+        self.el("recent").innerHTML = "".join(
+            f'<div class="rc" onclick="act(\'resume:{esc(c["sid"])}\')"><span class="rt">{esc(c["t"][5:16])}</span>'
+            f'{esc(c["title"])}</div>' for c in rows)
+        self.el("recentbox").style.display = "block" if rows else "none"
+
+    def history_card(self):
+        rows = self.conversations()
+        if not rows:
+            self.sys(self.t("hist_none"))
+            return
+        items = "".join(f'<div class="rc" onclick="act(\'resume:{esc(c["sid"])}\')"><span class="rt">'
+                        f'{esc(c["t"][5:16])}</span>{esc(c["title"])}</div>' for c in rows)
+        self.add(f'<div class="pro hist"><div class="pro-h">{esc(self.t("hist_head"))}</div>{items}</div>')
+
+    def resume(self, sid):
+        """Open an earlier chat: its messages come back from the local log, and the next message continues it."""
+        if self.run_ and self.run_.is_alive():
+            self.run_.kill()
+        self.set["session"] = sid
+        self.save_settings()
+        self.el("chat").innerHTML = ""
+        self.replay()
+
     def replay(self):
         sid = self.set.get("session")
         if not sid:
@@ -1183,6 +1278,7 @@ class Bridge:
     def loop(self):
         self.show_info()
         self.replay()          # nothing to replay: the page shows its first screen (greeting, tour, privacy lines)
+        self.show_recent()
         self.login_poll = None
         if self.exe:
             threading.Thread(target=check_login, args=(self.q, self.exe), daemon=True).start()

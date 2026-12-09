@@ -41,3 +41,18 @@ def test_panel_html_has_both_languages():
     assert set(keys) == {"he", "en"} and keys["he"] == keys["en"], keys
     for i in re.findall(r"byId\('(\w+)'\)", html):
         assert f'id="{i}"' in html, i
+
+
+def test_conversations_from_the_local_log(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(tp, "PANEL", str(tmp_path))
+    rows = [("2026-12-08 09:00:00", "user", "a", "first chat"), ("2026-12-08 09:01:00", "claude", "a", "ok"),
+            ("2026-12-09 10:00:00", "user", "b", "second chat"), ("2026-12-09 10:00:05", "system", "b", "stopped"),
+            ("2026-12-09 11:00:00", "claude", None, "no session")]
+    with open(tmp_path / "chat.log.jsonl", "w", encoding="utf-8") as f:
+        for t, who, sid, text in rows:
+            f.write(json.dumps({"t": t, "who": who, "session": sid, "text": text}) + "\n")
+        f.write("not json\n")
+    convs = tp.Bridge.conversations(None)
+    assert [c["sid"] for c in convs] == ["b", "a"]
+    assert convs[1]["title"] == "first chat" and convs[1]["t"] == "2026-12-08 09:01:00"
