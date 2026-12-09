@@ -1,6 +1,6 @@
 {
   "contract": "worker_commands",
-  "version": 3,
+  "version": 4,
   "about": "The commands of the warm SolidWorks worker (scripts/swpanel_worker.py). One source of truth for the worker's dispatch, the swx.py client, the MCP server (mcp/server.py) and the tab's prompt; tests/test_contracts.py fails when any of them drifts from this file. Units: mm, mm2, mm3. Commands marked control: true are answered at once by the worker's control thread, also while another command runs.",
   "commands": {
     "ping": {
@@ -161,6 +161,23 @@
         }
       ],
       "result": "{doc, held_ok, assemblies[{name, ok, fixed, mated, floating, why}], mate_errors[], interference}"
+    },
+    "close": {
+      "summary": "Close background documents: the hidden, saved ones under a folder (a finished agent's parts) or one by path. Never a document with a window and never one with unsaved changes: those are listed and left open.",
+      "changes_model": false,
+      "args": [
+        {
+          "name": "--under",
+          "kind": "option",
+          "help": "every hidden document whose file is under this folder"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "one document by full path"
+        }
+      ],
+      "result": "{closed[], kept_unsaved[], kept_visible[]}"
     },
     "snapshot": {
       "summary": "Save a picture (PNG) of a document, for the tab's chat and the agents strip. The document is shown for a moment and the user's active document comes back.",

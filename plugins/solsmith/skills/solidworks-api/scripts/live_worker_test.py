@@ -155,6 +155,18 @@ def main():
     r = swx.call("run", [many_ok, "--background"])
     check("a normal build still works after all that", r.get("ok") and "all 60 holes" in (r.get("printed") or ""),
           result=r.get("result"))
+    # 6b. a finished agent's hidden documents are closed (`close --under`), and only those
+    agent_dir = os.path.join(DIR, "agent_x")
+    os.makedirs(agent_dir, exist_ok=True)
+    part = os.path.join(agent_dir, "x.sldprt")
+    build = script("agent_part.py", f"d = c.new_doc(sw, 'part')\nc.save_as(d, {part!r})\n")
+    r = swx.call("run", [build, "--background"])
+    r2 = swx.call("close", ["--under", agent_dir])
+    res = r2.get("result") or {}
+    gone = script("gone.py", f"print(sw.GetOpenDocumentByName({part!r}) is None)\n")
+    still = (swx.call("run", [gone]).get("printed") or "").strip()
+    check("close --under closes a finished agent's hidden part", r.get("ok") and r2.get("ok")
+          and len(res.get("closed", [])) == 1 and still == "True", build=r.get("result"), close=res, gone=still)
     # 7. asm_check (read-only) on the user's assembly, when one is active
     if active_before.lower().endswith(".sldasm"):
         t0 = time.time()

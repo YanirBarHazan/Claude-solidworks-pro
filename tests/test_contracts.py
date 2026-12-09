@@ -59,7 +59,8 @@ def test_panel_prompt_lists_every_user_command():
 @pytest.mark.parametrize("cmd,args", [
     ("set", ["A=1", "B=2.5", "--selected"]), ("fillet", ["2", "--edges", "x", "--name", "F1", "--var", "F1_R"]),
     ("card", []), ("card", ["--full"]), ("info", ["--full"]), ("save", []), ("run", ["x.py"]), ("ping", []),
-    ("run", ["x.py", "--timeout", "120"]), ("run", ["--background", "x.py"]), ("status", []), ("cancel", [])])
+    ("run", ["x.py", "--timeout", "120"]), ("run", ["--background", "x.py"]), ("status", []), ("cancel", []),
+    ("close", ["--under", "C:/w/agents/base"]), ("close", ["--doc", "C:/w/a.sldprt"])])
 def test_contract_accepts(cmd, args):
     contract.check(cmd, args)
 
@@ -135,3 +136,30 @@ def test_swx_gives_up_on_a_dead_worker(monkeypatch):
     monkeypatch.setattr(swx.time, "time", lambda: next(clock))
     assert swx.connect(1234, wait=30) is None
     assert swx.connect(None) is None
+
+
+def test_swx_says_worker_restarted_when_the_connection_drops(monkeypatch, tmp_path):
+    """The watchdog killed a stuck worker mid-command: the caller gets a clear message, not a traceback."""
+    import json as _json
+    import swx
+
+    class Sock:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def settimeout(self, t):
+            pass
+
+        def sendall(self, b):
+            pass
+
+        def recv(self, n):
+            raise ConnectionResetError(10054, "reset")
+    (tmp_path / "worker.json").write_text(_json.dumps({"port": 1, "token": "t", "pid": None}))
+    monkeypatch.setattr(swx, "PANEL", str(tmp_path))
+    monkeypatch.setattr(swx, "connect", lambda port, wait=0: Sock())
+    r = swx.call("card", [])
+    assert r["ok"] is False and "worker restarted" in r["result"]

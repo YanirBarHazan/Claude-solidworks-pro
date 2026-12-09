@@ -3,7 +3,7 @@ connection and the skill's modules loaded, so each command costs milliseconds in
 Started by swpanel_taskpane.py; commands come from swx.py over 127.0.0.1 (token in the panel folder).
 
 Commands: contracts/worker_commands.json (ping, card, info, set, fillet, save, snapshot, run, asm_check,
-status, cancel). The
+close, status, cancel). The
 dispatch below accepts only those; status and cancel are answered at once by a reader thread, also while a command
 runs (swctl.py: stop, timeout, progress); tests/test_contracts.py keeps this file, swx.py, the MCP server and the tab's prompt in step with it.
 """
@@ -55,6 +55,10 @@ def r3(v, k=MM):
 class Worker:
     def __init__(self):
         self.sw = c.connect()
+        try:        # a worker killed by the tab's watchdog mid-command leaves SolidWorks in "command" mode
+            self.sw.CommandInProgress = False
+        except Exception:
+            pass
 
     def target(self, args):
         """--doc PATH: that document (opened hidden when it is not open, never made active); else the active one.
@@ -601,6 +605,31 @@ class Worker:
         finally:
             c.BACKGROUND = old_bg
         return None
+
+    def close(self, args):
+        """close --under DIR | --doc PATH: close background documents (hidden, saved) - a finished agent's parts,
+        so hidden documents do not pile up in the user's SolidWorks. Never a document with a window (the user's) and
+        never one with unsaved changes: those are listed, left open. Drawings and assemblies first, then parts."""
+        under = args[args.index("--under") + 1] if "--under" in args[:-1] else None
+        path = args[args.index("--doc") + 1] if "--doc" in args[:-1] else None
+        if not under and not path:
+            raise ValueError("close: give --under DIR or --doc PATH")
+        under = os.path.normcase(os.path.abspath(under)).rstrip("\\/") + os.sep if under else None
+        path = os.path.normcase(os.path.abspath(path)) if path else None
+        rep = {"closed": [], "kept_unsaved": [], "kept_visible": []}
+        for kinds in ((3, 2), (1,)):         # an assembly holds its parts: close it first, then walk again
+            for d in self.open_docs():
+                p = os.path.normcase(d.GetPathName() or "")
+                if not p or not ((under and p.startswith(under)) or p == path) or d.GetType() not in kinds:
+                    continue
+                if d.Visible:
+                    rep["kept_visible"].append(d.GetTitle())
+                elif d.GetSaveFlag():
+                    rep["kept_unsaved"].append(d.GetTitle())
+                else:
+                    self.sw.CloseDoc(d.GetTitle())
+                    rep["closed"].append(d.GetTitle())
+        return rep
 
     @staticmethod
     def script_path(args):

@@ -36,6 +36,13 @@ the worker only when it is still inside one SolidWorks call 10 s later. `step("t
 Before a `run` the worker checks the script (`scriptcheck.py`): a syntax error or a misspelled library call is
 refused with "did you mean ..." and nothing runs; a failure answers with the script's line, the library frame and
 the matching pitfall. Background agents' commands wait behind the user's (`SWX_PRIORITY=low`).
+Watchdog (`watchdog.py`, in the tab, every 5 s): a worker that is gone while agents or a chat turn need it is
+started again; one stuck inside a single SolidWorks call (a stop not landed after 120 s, or a command that cannot
+be stopped running for 30 min) is killed and started again - its caller gets `worker restarted`. SolidWorks itself
+is never closed: when its window is Not responding the tab only tells the user, once; after 3 restarts in 15 min
+it stops trying and says so. An agent cut by such a fault (or by an overloaded API) is started once more and goes
+on from its saved files; when an agent ends for good, `close --under <its folder>` closes its hidden, saved
+documents (never one with a window or unsaved changes).
 Live check of all of this on a real SolidWorks (a minute, hidden documents only): `python live_worker_test.py`.
 The worker starts with the tab, or by hand: `pythonw swpanel_worker.py` (writes `~/.solidworks-api/swpanel/
 worker.json`: port + token, 127.0.0.1 only). Fast mode is on only while a command runs.

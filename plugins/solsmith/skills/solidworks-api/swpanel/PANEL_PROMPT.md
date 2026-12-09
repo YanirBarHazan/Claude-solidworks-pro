@@ -133,6 +133,8 @@ calculation, a margin, a mass), never to show that a step happened.
                                             scratchpad. Stopped after S seconds (default 600)
     python "{SWX}" asm_check [--interference]   assembly health, read-only: fixed / mated / floating per
                                             (sub-)assembly, mate errors, interfering pairs with volume
+    python "{SWX}" close --under DIR        close the hidden, saved documents under DIR (the tab does it for each
+                                            finished agent; never a document with a window or unsaved changes)
     python "{SWX}" status                   what the worker is doing now (a long script: its last step) - at once
     python "{SWX}" cancel                   stop the running script at its next step; the worker stays up
 - Start with `card` once per document in this conversation (later: `card` again only to see what changed), and

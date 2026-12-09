@@ -35,6 +35,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "swpanel")
 REQUIRE = os.environ.get("SW_REQUIRE_REV", "")   # "" = any version; set e.g. "27." to lock a project to 2019
 STOP = os.path.join(PANEL, "taskpane.stop")
+WATCH_EVERY = 5         # seconds between the watchdog's looks at the worker (watchdog.py)
 SETTINGS = os.path.join(PANEL, "settings.json")
 UPDATE_STATE = os.path.join(PANEL, "update.json")
 DEFAULT_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Claude SolidWorks")
@@ -108,6 +109,11 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "agent_failed": "{name} נכשל",
         "agents_report": "כל הסוכנים סיימו - Claude בודק ומאחד.",
         "agents_max": "סוכנים במקביל: {n}",
+        "agent_retry": "{name} נקטע בגלל תקלה ({why}) - ממשיך ממה שכבר נשמר, ניסיון {n}.",
+        "wd_restart": "העובד של סולידוורקס הפסיק לענות - הפעלתי אותו מחדש.",
+        "wd_kill": "העובד של סולידוורקס נתקע ({why}) - הפעלתי אותו מחדש, והעבודה ממשיכה.",
+        "wd_sw_hung": "סולידוורקס לא מגיב כבר כמה דקות. כדאי לחכות עוד קצת; אם הוא לא חוזר - לשמור מה שאפשר, לסגור ולפתוח מחדש.",
+        "wd_give_up": "הפעלתי את העובד מחדש כמה פעמים וזה לא עזר. כדאי לשמור, לסגור את סולידוורקס ולפתוח אותו מחדש.",
         "agents_pro": "בגרסה החינמית עד 3 סוכנים במקביל. ב-Pro עד 8: github.com/YanirBarHazan/claude-solidworks-pro/blob/main/PLANS.md",
     },
     "en": {
@@ -176,6 +182,11 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "agent_failed": "{name} failed",
         "agents_report": "All agents have finished - Claude checks and brings it together.",
         "agents_max": "Agents at a time: {n}",
+        "agent_retry": "{name} was cut by a fault ({why}) - going on from what it saved, attempt {n}.",
+        "wd_restart": "The SolidWorks worker stopped answering - I started it again.",
+        "wd_kill": "The SolidWorks worker was stuck ({why}) - I restarted it and the work goes on.",
+        "wd_sw_hung": "SolidWorks has not responded for minutes. Wait a little longer; if it does not come back, save what you can, close it and open it again.",
+        "wd_give_up": "Restarting the worker several times did not help. Save, close SolidWorks and open it again.",
         "agents_pro": "The free version runs up to 3 agents at a time. Pro runs up to 8: github.com/YanirBarHazan/claude-solidworks-pro/blob/main/PLANS.md",
     },
 }
@@ -418,6 +429,15 @@ def start_worker():
         return _start_worker()
 
 
+def kill_worker():
+    """End the worker process (the watchdog found it stuck inside one SolidWorks call). SolidWorks stays open."""
+    old = read_json(os.path.join(PANEL, "worker.json"), {}) or {}
+    if old.get("pid"):
+        subprocess.run(["taskkill", "/F", "/PID", str(old["pid"])], capture_output=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+        time.sleep(0.5)
+
+
 def _start_worker():
     sys.path.insert(0, HERE)
     import swx
@@ -454,6 +474,7 @@ class Bridge:
         self.run_ = None
         self.claude = None
         self.worker = None
+        self.alive = True               # False when this tab ended: its watchdog thread ends too
         self.attach = []
         self.sel_info, self.sel_txt = None, ""
         self.set = read_json(SETTINGS, {}) or {}
@@ -555,7 +576,13 @@ class Bridge:
         conv = os.path.join(AGENT, "agents", f"{time.strftime('%Y%m%d-%H%M%S')}-{a.id}")
         os.makedirs(work, exist_ok=True)
         os.makedirs(conv, exist_ok=True)
+        a.work = work
         prompt = (a.task + f"\n\nYour folder for files: {work}\nLanguage: {self.lang}")
+        if a.attempt > 1:           # a retry after a fault: go on from what the first attempt saved
+            have = sorted(f for f in os.listdir(work) if os.path.isfile(os.path.join(work, f)))[:40]
+            prompt += (f"\n\nAttempt {a.attempt}: the previous attempt was cut by a fault outside your work "
+                       f"({a.fault}). Files already in your folder: {', '.join(have) or 'none'}. Go on from them: "
+                       "check a saved part with `card --doc PATH` and build only what is missing or broken.")
         cmd = [self.exe, "-p", prompt, "--output-format", "stream-json", "--verbose",
                "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
                "--append-system-prompt-file", os.path.join(AGENT, "AGENT_PROMPT.md"),
@@ -571,7 +598,7 @@ class Bridge:
     def start_agents(self, items):
         if self.mgr is None:
             self.mgr = agentsmod.AgentManager(self.launch_agent, self.q, lang=self.lang,
-                                              max_parallel=self.max_agents())
+                                              max_parallel=self.max_agents(), on_finish=self.agent_finished)
         if not self.mgr.active():
             self.mgr.clear_finished()
             self.ag = {}
@@ -583,6 +610,44 @@ class Bridge:
             self.worker = w or self.worker
         except Exception as e:
             log(f"worker start failed: {e!r}"[:200])
+
+    def agent_finished(self, a):
+        """An agent ended for good: close its hidden, saved documents so they do not pile up in SolidWorks (each
+        costs memory; many of them is what crashed the tab before). Its files stay on disk."""
+        if not a.work:
+            return
+
+        def go():
+            import swx
+            r = swx.call("close", ["--under", a.work])
+            log(f"agent {a.id} close: {str(r.get('result'))[:200]}")
+        threading.Thread(target=go, daemon=True).start()
+
+    # ---- the worker's watchdog
+    def watch_worker(self):
+        """Every WATCH_EVERY s: is the worker stuck or gone while work needs it? (watchdog.py decides.)"""
+        import swx
+        import watchdog
+        wd = watchdog.Watchdog()
+        while self.alive and not os.path.exists(STOP):
+            time.sleep(WATCH_EVERY)
+            try:
+                needed = bool((self.mgr and self.mgr.active()) or (self.run_ and self.run_.is_alive()))
+                if not needed and not os.path.exists(os.path.join(PANEL, "worker.json")):
+                    continue
+                st = swx.call("status", [])
+                act, why = wd.check(st if st.get("ok") else None, needed, sw_hung=watchdog.sw_window_hung)
+                if act == "ok":
+                    continue
+                log(f"watchdog: {act}: {why}"[:300])
+                if act == "kill":
+                    kill_worker()
+                if act in ("kill", "restart"):
+                    w = start_worker()
+                    self.worker = w or self.worker
+                self.q.put(("watchdog", (act, why)))
+            except Exception as e:
+                log(f"watchdog: {e!r}"[:300])
 
     def max_agents(self):
         n = self.set.get("max_agents", agentsmod.MAX_PARALLEL)
@@ -1010,9 +1075,21 @@ class Bridge:
             old = self.ag.get(p["id"], {}).get("state")
             self.ag[p["id"]] = p
             self.show_agents()
+            if old in ("running", "failed") and p["state"] == "queued" and p.get("fault"):
+                self.sys(self.t("agent_retry", name=p["name"], why=p["fault"], n=p.get("attempt", 2)))
             if old == "running" and p["state"] in ("done", "failed"):
                 key = "agent_done" if p["state"] == "done" else "agent_failed"
                 self.bubble(self.t(key, name=p["name"]), card=self.img_card(p["images"]))
+        elif kind == "watchdog":
+            act, why = p
+            if act == "kill":
+                self.sys(self.t("wd_kill", why=why))
+            elif act == "restart":
+                self.sys(self.t("wd_restart"))
+            elif act == "sw_hung":
+                self.sys(self.t("wd_sw_hung"))
+            elif act == "give_up":
+                self.sys(self.t("wd_give_up"))
         elif kind == "agents_done":
             self.agent_report = agentsmod.results_message(p, self.lang)
             self.sys(self.t("agents_report"))
@@ -1109,6 +1186,7 @@ class Bridge:
             threading.Thread(target=check_login, args=(self.q, self.exe), daemon=True).start()
         threading.Thread(target=check_pro, args=(self.q,), daemon=True).start()
         threading.Thread(target=self.warm_worker, daemon=True).start()   # warm before the first message
+        threading.Thread(target=self.watch_worker, daemon=True).start()  # a stuck or gone worker is restarted
         if self.claim_email():
             self.claim_thread = threading.Thread(target=claim_wait, args=(self.q,), daemon=True)
             self.claim_thread.start()
@@ -1263,6 +1341,8 @@ def run(clear_stop=True):
     except Exception as e:  # SolidWorks closed or the tab was removed
         log(f"loop ended: {e!r}"[:300])
     finally:
+        if br:
+            br.alive = False
         if br and br.claude:
             br.claude.kill()
         if br and br.mgr:

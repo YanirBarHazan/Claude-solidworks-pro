@@ -8,6 +8,7 @@
     python swx.py snapshot [--doc PATH] [--out X.png] [--view iso|front|top|right]
     python swx.py run my_script.py [--background] [--timeout S]
     python swx.py asm_check [--interference] [--full] [--doc PATH]   how the assembly is held, mate errors
+    python swx.py close --under DIR   close the hidden, saved documents under DIR (a finished agent's parts)
     python swx.py status            what runs now, for how long, its last step (answers at once, also while busy)
     python swx.py cancel            stop the running script at its next step; the worker stays up
     python swx.py ping
@@ -107,19 +108,26 @@ def call(cmd, args):
                 else:
                     args[i] = os.path.abspath(args[i])
                     break
-        if "--doc" in args[:-1]:
-            i = args.index("--doc")
-            args = args[:i + 1] + [os.path.abspath(args[i + 1])] + args[i + 2:]
+        for opt in ("--doc", "--under"):
+            if opt in args[:-1]:
+                i = args.index(opt)
+                args = args[:i + 1] + [os.path.abspath(args[i + 1])] + args[i + 2:]
         req = {"token": w["token"], "cmd": cmd, "args": args}
         if os.environ.get("SWX_PRIORITY") == "low":     # background agents: the user's own requests go first
             req["prio"] = 1
         s.sendall((json.dumps(req) + "\n").encode("utf-8"))
         data = b""
-        while not data.endswith(b"\n"):
-            chunk = s.recv(65536)
-            if not chunk:
-                break
-            data += chunk
+        try:
+            while not data.endswith(b"\n"):
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+        except OSError:
+            data = b""
+    if not data.strip():     # the worker ended mid-command (the tab's watchdog restarts a stuck one)
+        return {"ok": False, "result": "worker restarted while this command ran (it was stuck or ended): check "
+                                       "what the command left (card / info), then try again once"}
     return json.loads(data.decode("utf-8"))
 
 

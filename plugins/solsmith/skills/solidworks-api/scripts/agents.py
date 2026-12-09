@@ -22,6 +22,13 @@ import panel_steps
 
 MAX_PARALLEL = 3      # default; the tab's menu sets 2 to MAX_LIMIT (settings.json "max_agents")
 MAX_LIMIT = 8         # each agent is a Claude process plus its documents in the same SolidWorks
+RETRIES = 1           # an agent cut by a fault (not by its own work) starts once more, from what it saved
+RETRY_DELAY = 20      # seconds: a restarted worker needs ~20 s; an overloaded API a little patience
+# a fault outside the agent's own work: the worker went away or restarted, SolidWorks dropped the call, the API
+# was overloaded. Not a [[NEED]] (the agent asks the user), not a stop, not "SolidWorks is not open".
+FAULT = re.compile(r"worker restarted|worker not running: the Claude tab|ConnectionReset|connection (was )?"
+                   r"(forcibly )?closed|RPC server is unavailable|-2147023174|-2147417848|overloaded|rate.?limit|"
+                   r"API Error: (429|5\d\d)|stream error", re.I)
 IMAGE = re.compile(r"\[\[IMAGE\s+(.+?)\]\]")
 NEED = re.compile(r"\[\[NEED\]\]\s*(.+)", re.S)
 
@@ -32,16 +39,21 @@ class Agent:
         self.state, self.step, self.text, self.images, self.need = "queued", "", "", [], None
         self.steps, self.t0, self.t1, self.proc = [], None, None, None
         self.usage = {}
+        self.attempt, self.fault, self.not_before, self.work = 1, None, 0.0, None
 
     def as_dict(self):
         return {"id": self.id, "name": self.name, "task": self.task, "state": self.state, "step": self.step,
                 "steps": list(self.steps), "text": self.text, "images": list(self.images), "need": self.need,
-                "s": round((self.t1 or time.time()) - self.t0, 1) if self.t0 else 0.0}
+                "s": round((self.t1 or time.time()) - self.t0, 1) if self.t0 else 0.0,
+                "attempt": self.attempt, "fault": self.fault, "work": self.work}
 
 
 class AgentManager:
-    def __init__(self, launch, out, max_parallel=MAX_PARALLEL, lang="he"):
+    def __init__(self, launch, out, max_parallel=MAX_PARALLEL, lang="he", retries=RETRIES, retry_delay=RETRY_DELAY,
+                 on_finish=None):
         self.launch, self.out, self.max = launch, out, max(1, int(max_parallel))
+        self.retries, self.retry_delay = retries, retry_delay
+        self.on_finish = on_finish      # called with the agent when it ends for good (the tab closes its documents)
         self.lang = lang
         self.agents, self.lock, self.n = [], threading.RLock(), 0
 
@@ -63,10 +75,11 @@ class AgentManager:
 
     def _schedule(self):
         with self.lock:
+            now = time.time()
             for a in self.agents:
                 if len(self.running()) >= self.max:
                     break
-                if a.state == "queued":
+                if a.state == "queued" and a.not_before <= now:
                     self._start(a)
 
     def _start(self, a):
@@ -117,15 +130,45 @@ class AgentManager:
                     a.text = final["result"].strip()
             if final is not None:
                 a.usage = final.get("usage") or {}
+            if a.state == "failed" and self._retry(a, final):
+                return
             a.images = [p.strip().strip('"') for p in IMAGE.findall(a.text)]
             m = NEED.search(a.text)
             a.need = m.group(1).strip() if m else None
             a.text = NEED.sub("", IMAGE.sub("", a.text)).strip()
             a.step, a.t1 = "", time.time()
             self._emit(a)
+            if self.on_finish is not None:
+                try:
+                    self.on_finish(a)
+                except Exception:
+                    pass
             self._schedule()
             if not self.active():
                 self.out.put(("agents_done", [x.as_dict() for x in self.agents]))
+
+    def _retry(self, a, final):
+        """A failed agent whose failure was a fault, not its own work: queue it once more (after retry_delay) to
+        go on from what it saved. -> True when queued again."""
+        text = a.text or ""
+        if a.attempt > self.retries or NEED.search(text):
+            return False
+        died = final is None                         # the process ended without a result: killed, crashed
+        m = FAULT.search(text)
+        if not (died or m):
+            return False
+        a.fault = (m.group(0) if m else "the agent's process ended without a result")
+        a.attempt += 1
+        a.state, a.step, a.proc = "queued", "", None
+        a.not_before = time.time() + self.retry_delay
+        self._emit(a)
+        if self.retry_delay > 0:
+            t = threading.Timer(self.retry_delay + 0.05, self._schedule)
+            t.daemon = True
+            t.start()
+        else:
+            self._schedule()
+        return True
 
     def stop_all(self):
         with self.lock:

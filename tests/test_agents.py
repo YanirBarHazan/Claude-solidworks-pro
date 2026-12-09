@@ -130,3 +130,72 @@ def test_reply_markers_for_agents_and_images():
     assert text == "Splitting it:" and items == [("base", "Build a 120x80x6 plate"), ("lid", "Build the lid")]
     t, imgs = ps.parse_images('Done.\n[[IMAGE "C:/out/a.png"]]')
     assert t == "Done." and imgs == ["C:/out/a.png"]
+
+
+class DiedProc(FakeProc):
+    """A process that ends without a result event (killed, crashed)."""
+    def __init__(self):
+        super().__init__([], threading.Event())
+        self.gate.set()
+
+
+def test_an_agent_cut_by_a_fault_goes_on_once_and_its_documents_are_closed():
+    q, tries, finished = queue.Queue(), [], []
+
+    def launch(a):
+        tries.append((a.name, a.attempt, a.fault))
+        gate = threading.Event()
+        gate.set()
+        if a.attempt == 1:
+            return FakeProc(run_events("worker restarted while this command ran", ok=False), gate)
+        return FakeProc(run_events("built from the saved base"), gate)
+    m = ag.AgentManager(launch, q, lang="en", retry_delay=0, on_finish=lambda a: finished.append(a.state))
+    m.add("base", "build it")
+    done = [p for k, p in drain(q, lambda k, p: k == "agents_done") if k == "agents_done"][0]
+    assert [t[1] for t in tries] == [1, 2] and tries[1][2] == "worker restarted"
+    assert done[0]["state"] == "done" and done[0]["attempt"] == 2
+    assert finished == ["done"]                    # closed once, at the very end - not after the cut attempt
+
+
+def test_a_dead_process_is_retried_but_only_once():
+    q, tries = queue.Queue(), []
+
+    def launch(a):
+        tries.append(a.attempt)
+        return DiedProc()
+    m = ag.AgentManager(launch, q, retry_delay=0)
+    m.add("x", "y")
+    done = [p for k, p in drain(q, lambda k, p: k == "agents_done") if k == "agents_done"][0]
+    assert tries == [1, 2] and done[0]["state"] == "failed"
+
+
+def test_its_own_failure_is_not_retried():
+    q, tries = queue.Queue(), []
+
+    def launch(a):
+        tries.append(a.attempt)
+        gate = threading.Event()
+        gate.set()
+        return FakeProc(run_events("the fillet is larger than the wall", ok=False), gate)
+    m = ag.AgentManager(launch, q, retry_delay=0)
+    m.add("x", "y")
+    drain(q, lambda k, p: k == "agents_done")
+    assert tries == [1]
+
+
+def test_a_retry_waits_its_delay_and_stop_all_cancels_it():
+    q = queue.Queue()
+    m = ag.AgentManager(lambda a: DiedProc(), q, retry_delay=30)
+    m.add("x", "y")
+    drain(q, lambda k, p: k == "agent" and p["state"] == "queued" and p["attempt"] == 2)
+    assert m.agents[0].state == "queued" and m.active() and not m.running()
+    m.stop_all()
+    assert m.agents[0].state == "stopped" and not m.active()
+
+
+def test_fault_words():
+    for t in ["worker restarted while this command ran", "API Error: 529 overloaded", "API Error: 429",
+              "(-2147023174, 'The RPC server is unavailable.')", "stream error: [Errno 32]"]:
+        assert ag.FAULT.search(t), t
+    for t in ["SolidWorks is not open: open it first", "rebuild error in BASE", "API Error: 400 bad request"]:
+        assert not ag.FAULT.search(t), t
