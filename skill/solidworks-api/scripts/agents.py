@@ -65,7 +65,7 @@ class AgentManager:
                  on_finish=None):
         self.launch, self.out, self.max = launch, out, max(1, int(max_parallel))
         self.retries, self.retry_delay = retries, retry_delay
-        self.on_finish = on_finish      # called with the agent when it ends for good (the tab closes its documents)
+        self.on_finish = on_finish      # called with the agent when it ends for good
         self.lang = lang
         self.agents, self.lock, self.n = [], threading.RLock(), 0
         self.final = {}         # manager name -> the agent that finishes its sub-assembly (what `after` waits for)

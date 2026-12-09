@@ -14,6 +14,7 @@ import itertools
 import json
 import os
 import queue
+import re
 import secrets
 import socket
 import sys
@@ -48,6 +49,7 @@ RUN_TIMEOUT = float(os.environ.get("SW_RUN_TIMEOUT", "600")) or None   # seconds
 CTL = None      # swctl.Control, set by serve()
 REV = None      # SolidWorks revision, from the last ping
 _ORDER = itertools.count()      # arrival order inside one priority
+NO_CLOSE = re.compile(r"\b(CloseDoc|CloseAllDocuments|QuitDoc|close_out_docs)\s*\(")   # not in agents' scripts
 
 
 def r3(v, k=MM):
@@ -640,6 +642,15 @@ class Worker:
         ns = {"__name__": "__main__", "__file__": path, "sw": sw, "doc": doc, "c": c, "swcad": swcad,
               "PartBuilder": swcad.PartBuilder, "T": tt, "step": swctl.step}
         scriptcheck.precheck(source, path)       # typos in library calls / syntax: refused before SolidWorks moves
+        if background and NO_CLOSE.search(source):
+            # live 2026-12-09: an agent's script closed an assembly while other agents worked in the same
+            # SolidWorks; 4 s later SolidWorks died (heap corruption). Agents never close: the tab does it with
+            # `close --under`, one at a time, once every agent of the batch has finished.
+            raise scriptcheck.ScriptCheckError(
+                f"line {source[:NO_CLOSE.search(source).start()].count(chr(10)) + 1}: background agents never "
+                "close documents (other agents work in the same SolidWorks). Leave them open and saved: the tab "
+                "closes them when all agents have finished. To start over on a file, open it with --doc and "
+                "change it, or save under a new name.")
         code = compile(source, path, "exec")
         self._before = self.mark()
         old_bg = c.BACKGROUND
