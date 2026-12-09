@@ -65,6 +65,7 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "reject_btn": "דחה",
         "you": "אתה",
         "you_av": "א",
+        "ai_name": "סולסמית'",
         "no_doc": "אין מסמך פעיל",
         "no_sw": "SolidWorks לא זמין",
         "pick_dir": "תיקיית שמירה",
@@ -132,6 +133,7 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "reject_btn": "Reject",
         "you": "You",
         "you_av": "Y",
+        "ai_name": "SolSmith",
         "no_doc": "no active document",
         "no_sw": "SolidWorks not available",
         "pick_dir": "Save folder",
@@ -246,6 +248,12 @@ def icon_bmp(path):
     with open(path, "wb") as f:
         f.write(struct.pack("<2sIHHI", b"BM", 54 + len(pix), 0, 0, 54))
         f.write(struct.pack("<IiiHHIIiiII", 40, w, h, 1, 24, 0, len(pix), 2835, 2835, 0, 0) + pix)
+
+
+# the SolSmith mark (a section-view circle) as the reply avatar
+AI_MARK = ('<svg width="14" height="14" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12" fill="none" '
+           'stroke="#e8ebf0" stroke-width="3"></circle><path d="M14 2 A12 12 0 0 1 14 26 Z" fill="#4d7cff"></path>'
+           '</svg>')
 
 
 def esc(s):
@@ -524,7 +532,7 @@ class Bridge:
         """LEO-style message: avatar, name + time, soft bubble; `card` = buttons inside the bubble."""
         who_cls = who.split()[0]
         err = " err" if "err" in who else ""
-        name, av = ("Claude", "C") if who_cls == "ai" else (self.t("you"), self.t("you_av"))
+        name, av = (self.t("ai_name"), AI_MARK) if who_cls == "ai" else (self.t("you"), esc(self.t("you_av")))
         role = ""
         tm = t or time.strftime("%H:%M")
         self.add(f'<div class="row {who_cls}"><div class="av">{av}</div><div class="body">'
@@ -924,6 +932,9 @@ class Bridge:
                 os.startfile(pro_license.PLANS_URL)
             except Exception as e:
                 log(f"pro link failed: {e!r}"[:200])
+        elif flag == "intro_seen":
+            self.set["intro_seen"] = installed_version()     # the short tour plays once
+            self.save_settings()
         elif flag == "plan_edit":
             self.el("req").focus()
 
@@ -1102,8 +1113,7 @@ class Bridge:
 
     def loop(self):
         self.show_info()
-        if not self.replay():
-            self.bubble(self.t("hello"))
+        self.replay()          # nothing to replay: the page shows its first screen (greeting, tour, privacy lines)
         self.login_poll = None
         if self.exe:
             threading.Thread(target=check_login, args=(self.q, self.exe), daemon=True).start()
@@ -1250,8 +1260,9 @@ def run(clear_stop=True):
     tp = sw.CreateTaskpaneView2(icon, "Claude")
     ctl = tp.AddControl("Shell.Explorer.2", "")
     # the page reads its language from the #fragment (IE11 in edge mode has no execScript to push it later)
-    lang = ui_lang(read_json(SETTINGS, {}))
-    ctl.Navigate2("file:///" + os.path.join(PANEL, "panel.html").replace("\\", "/") + "#" + lang)
+    st = read_json(SETTINGS, {}) or {}
+    frag = ui_lang(st) + ("" if st.get("intro_seen") else "-intro")      # "-intro": show the short tour, once
+    ctl.Navigate2("file:///" + os.path.join(PANEL, "panel.html").replace("\\", "/") + "#" + frag)
     while ctl.ReadyState != 4 and time.time() - t0 < 15:
         time.sleep(0.05)
     _get(tp, "ShowView")
