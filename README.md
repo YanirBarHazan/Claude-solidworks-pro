@@ -44,6 +44,9 @@ A **skill for [Claude Code](https://claude.com/claude-code)** that turns Claude 
 | **Design for change** | Client values live in one place. Update in place in seconds, never rebuild the files. |
 | **Engineering checks** | Snap-fit strain, detent torque, tipping stability, tolerance stacks. |
 | **Drawings** | Standard views and scale, model dimensions, section views, tolerances, BOM, ISO or company title block. |
+| **Ready for release?** | One check of a part or a whole assembly before it goes out: rebuild errors, missing files, parts without material, missing part number or description, one part number on two files, mate errors, fixed or floating parts, interference (a screw in a tapped hole is recognised as designed). One result card: ready, warnings or not ready. |
+| **BOM to Excel** | Straight from the assembly: the indented tree, a parts list with total quantities through every sub-assembly, part number, description, material, mass and any property you name. Checked against SolidWorks' own count. |
+| **Calculations that show their work** | Bolt torque and preload, power and torque through a gearbox, thermal expansion and gap change, snap fits: every result with its formula, the numbers, the unit and the source, and an Excel file whose formulas stay live. |
 | **Parallel agents** | A bigger job is split into parts that background agents build at the same time (2-8, set in the tab's menu) on hidden documents, so the one you look at never changes. The tab shows a flow chart, each agent's current step and a picture of its result; the main Claude checks and brings it together. |
 | **3D printing** | Print orientation, overhang and support analysis, sliced projects with time and filament per plate. |
 

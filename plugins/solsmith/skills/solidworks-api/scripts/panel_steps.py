@@ -15,13 +15,16 @@ L = {
            "ping": "בודק חיבור לסולידוורקס", "read_doc": "מעיין בהנחיות: {name}", "read": "קורא {name}",
            "write": "כותב {name}", "edit": "מעדכן {name}", "search": "מחפש בתיעוד",
            "python": "מחשב", "skill": "טוען ידע מקצועי", "todo": "מסדר את השלבים", "other": "עובד",
-           "dir": "בודק את התיקייה"},
+           "dir": "בודק את התיקייה", "asm_check": "בודק את ההרכבה", "release_check": "בודק את התכן לפני שחרור",
+           "bom": "מייצא עץ מוצר לאקסל"},
     "en": {"card": "Reading the model", "info": "Looking at your selection", "set": "Changing values: {names}",
            "fillet": "Adding a fillet R{r}", "save": "Saving the file", "run": "Working in SolidWorks",
            "ping": "Checking the SolidWorks link", "read_doc": "Reading the guide: {name}", "read": "Reading {name}",
            "write": "Writing {name}", "edit": "Updating {name}", "search": "Searching the guide",
            "python": "Calculating", "skill": "Loading know-how",
-           "todo": "Organising the steps", "other": "Working", "dir": "Checking the folder"},
+           "todo": "Organising the steps", "other": "Working", "dir": "Checking the folder",
+           "asm_check": "Checking the assembly", "release_check": "Checking the design before release",
+           "bom": "Exporting the BOM to Excel"},
 }
 SEL = {"he": {"edge": "קצה", "face": "פאה", "vertex": "נקודה", "plane": "מישור", "axis": "ציר", "component": "רכיב",
               "feature": "פיצ'ר", "dimension": "מידה", "sketch": "סקיצה", "sketch segment": "קטע בסקיצה",
@@ -147,6 +150,17 @@ def parse_images(text):
     """`[[IMAGE path.png]]` anywhere in a reply -> (text without it, [paths])."""
     paths = [p.strip().strip('"') for p in IMAGE_LINE.findall(text or "")]
     return IMAGE_LINE.sub("", text or "").strip(), paths
+
+
+OPEN_LINE = re.compile(r"\[\[OPEN\s+(.+?)\]\]")
+OPEN_EXT = (".xlsx", ".xls", ".csv", ".html", ".htm", ".pdf", ".png", ".jpg", ".dxf", ".step", ".stp", ".txt", ".md")
+
+
+def parse_opens(text):
+    """`[[OPEN path]]` in a reply (an Excel BOM, a report) -> (text without it, [paths]): the tab shows an Open
+    button for each. Only documents (OPEN_EXT) - never a program or a script."""
+    paths = [p.strip().strip('"') for p in OPEN_LINE.findall(text or "")]
+    return OPEN_LINE.sub("", text or "").strip(), [p for p in paths if p.lower().endswith(OPEN_EXT)]
 
 
 def parse_pro(text):

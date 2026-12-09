@@ -32,7 +32,7 @@ from mcp.types import TextContent, ToolAnnotations  # noqa: E402
 TOOL_FOR = {"ping": "solidworks_status", "card": "model_card", "info": "model_info", "set": "set_globals",
             "fillet": "add_fillet", "save": "save_document", "run": "run_script",
             "snapshot": "model_snapshot", "status": "worker_status", "cancel": "cancel_script",
-            "asm_check": "assembly_check"}
+            "asm_check": "assembly_check", "release_check": "release_check", "bom": "export_bom"}
 
 INSTRUCTIONS = """You drive the user's running SolidWorks as a senior mechanical engineer would.
 Before any design work call engineering_guide("index") once and follow it. The rules that matter most:
@@ -179,6 +179,42 @@ async def run_script(code: str, label: str = "script", timeout_s: float = 600, c
 def assembly_check(interference: bool = False, full: bool = False, doc: str | None = None) -> str:
     return _call("asm_check", (["--interference"] if interference else []) + (["--full"] if full else [])
                  + (["--doc", doc] if doc else []))
+
+
+@server.tool(name="release_check", annotations=READ, description=contract.COMMANDS["release_check"]["summary"])
+def release_check(quick: bool = False, props: str | None = None, out_dir: str | None = None,
+                  lang: Literal["he", "en"] = "en", doc: str | None = None) -> str:
+    return _call("release_check", (["--quick"] if quick else []) + (["--props", props] if props else [])
+                 + (["--out", out_dir] if out_dir else []) + ["--lang", lang] + (["--doc", doc] if doc else []))
+
+
+@server.tool(name="export_bom", annotations=CHANGE, description=contract.COMMANDS["bom"]["summary"])
+def export_bom(out: str | None = None, props: str | None = None, lang: Literal["he", "en"] = "en",
+               doc: str | None = None) -> str:
+    return _call("bom", (["--out", out] if out else []) + (["--props", props] if props else []) + ["--lang", lang]
+                 + (["--doc", doc] if doc else []))
+
+
+@server.tool(name="engineering_calc", annotations=READ,
+             description="An engineering calculation that shows its work: every result with its formula, the "
+                         "numbers put in, the unit and the source; optionally an Excel file with live formulas. "
+                         "No SolidWorks needed. calc: 'list' for the calculations and their inputs, or one of them "
+                         "(bolt, torque, thermal, snap); inputs: {symbol: value}, units mm, N, MPa, kW, rpm, °C. "
+                         "Show the lines with the formulas and sources to the user; never only the result.")
+def engineering_calc(calc: str, inputs: dict[str, str | float] | None = None, xlsx: str | None = None,
+                     lang: Literal["he", "en"] = "en") -> str:
+    import calc as calcs
+    if calc == "list":
+        return "\n".join(f"{n}: {s['title'][1]}; inputs " + ", ".join(
+            f"{i[0]} ({i[2]}, {i[3]}{', default ' + str(i[4]) if i[4] is not None else ''})" for i in s["inputs"])
+            for n, s in calcs.CALCS.items())
+    try:
+        res = calcs.compute(calc, inputs or {}, lang)
+        if xlsx:
+            res["xlsx"] = calcs.write_xlsx(xlsx, [res], lang)
+    except (KeyError, ValueError) as e:
+        raise ToolError(f"calc: {e}") from None
+    return "\n".join(res["lines"]) + (f"\nExcel: {res['xlsx']}" if res.get("xlsx") else "")
 
 
 @server.tool(name="worker_status", annotations=READ, description=contract.COMMANDS["status"]["summary"])
