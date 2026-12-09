@@ -10,6 +10,9 @@ own PC, between the Claude app and SolidWorks.
 - Your SolidWorks models, drawings and exports, saved only where you ask.
 - Scripts Claude writes for `run_script`, kept in `%USERPROFILE%\.solidworks-api\mcp\scripts\` so you can read them.
 - Logs and small state files of the helper process in `%USERPROFILE%\.solidworks-api\`.
+- Pro company knowledge (only if you turn it on): the index of the folders you choose, in
+  `%LOCALAPPDATA%\SolSmith\knowledge\`. Your documents are only read, never changed, and never uploaded. Only the
+  passages Claude reads to answer you go into the conversation, like any other tool result.
 
 What you write to Claude and what the tools return is handled by Anthropic under your Claude account's terms. The
 plugin itself keeps no copy of your conversations and builds no profile of you.
