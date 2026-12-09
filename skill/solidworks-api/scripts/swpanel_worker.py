@@ -483,6 +483,38 @@ class Worker:
             out["interference"] = "not checked: add --interference (can take minutes on a big assembly)"
         return out
 
+    # ---------- pre-release check and BOM (read-only) ----------
+    @staticmethod
+    def _opts(rest, names):
+        out = {}
+        for n in names:
+            if n in rest:
+                out[n] = rest[rest.index(n) + 1]
+        return out
+
+    def release_check(self, args):
+        """One result card for a part or an assembly (releasecheck.py): saved, rebuild, files, material, properties,
+        duplicate part numbers, mates, held, interference, sketches. Read-only."""
+        doc, rest = self.target(args)
+        import releasecheck
+        o = self._opts(rest, ("--props", "--out", "--lang"))
+        lang = o.get("--lang", "he")
+        res = releasecheck.run(self.sw, doc, releasecheck.parse_props(o.get("--props", "PartNo,Description")),
+                               interference="--quick" not in rest, lang=lang, step=swctl.step)
+        if o.get("--out"):
+            res["report"] = releasecheck.write_report(res, o["--out"], lang)
+        return res
+
+    def bom(self, args):
+        """Bill of materials of an assembly to .xlsx (bom.py). Read-only on the model."""
+        doc, rest = self.target(args)
+        import bom
+        o = self._opts(rest, ("--out", "--props", "--lang"))
+        swctl.step("reading the assembly tree", 1, 2)
+        res = bom.export(self.sw, doc, o.get("--out"), (o.get("--props") or "").split(","), o.get("--lang", "he"))
+        swctl.step("Excel written", 2, 2)
+        return res
+
     # ---------- fillet ----------
     def link_new_global(self, doc, feat, var, value):
         """Drive the feature's first dimension by a new global variable (as the skill does for its own parts)."""

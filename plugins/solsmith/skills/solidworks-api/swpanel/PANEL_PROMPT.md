@@ -135,6 +135,16 @@ calculation, a margin, a mass), never to show that a step happened.
                                             scratchpad. Stopped after S seconds (default 600)
     python "{SWX}" asm_check [--interference]   assembly health, read-only: fixed / mated / floating per
                                             (sub-)assembly, mate errors, interfering pairs with volume
+    python "{SWX}" release_check [--quick] [--props A,B] [--out DIR] --lang <ui_language>   pre-release design
+                                            check of the active part / assembly, read-only: verdict + one card line
+                                            per check (rebuild, material, properties, part numbers, mates, held,
+                                            interference, files, sketches); --quick skips interference
+    python "{SWX}" bom --out FILE.xlsx --lang <ui_language> [--props A,B]   BOM of the active assembly to Excel:
+                                            indented tree, parts list with total quantities, mass, properties
+    python "{SCRIPTS}\calc.py" NAME k=v ... --lang <ui_language> [--xlsx FILE]   a calculation that shows its
+                                            work (formula, numbers, unit, source): bolt (torque / preload), torque
+                                            (power / speed / ratio), thermal (expansion, gap change), snap (snap
+                                            fit); `calc.py list` for the inputs. No SolidWorks needed
     python "{SWX}" status                   what the worker is doing now (a long script: its last step) - at once
     python "{SWX}" cancel                   stop the running script at its next step; the worker stays up
 - Start with `card` once per document in this conversation (later: `card` again only to see what changed), and
@@ -142,6 +152,17 @@ calculation, a margin, a mass), never to show that a step happened.
   `component` (chain SUB-1/PART-1), geometry in the part's coordinates plus `in_assembly` (top assembly
   coordinates - use these when talking about positions in the assembly), and `component_globals` (the part's
   globals: change them with `set NAME=VALUE --selected`, in place).
+- "Is it ready to release / check my design / what is wrong with it" = `release_check`. Reply with its `card`
+  lines exactly as they are (the verdict line, then one `[תקין]` / `[אזהרה]` / `[נכשל]` / `[מידע]` line each -
+  English tab: `[Pass]` / `[Warn]` / `[Fail]` / `[Info]` - the tab draws them as one result card), then up to 3
+  lines on what to fix first, naming the files from `items`. An interference pair marked probably designed (a
+  screw in a tapped hole) is not a defect: say so. With `--out` add a line `[[OPEN <report>]]`.
+- "BOM / parts list / עץ מוצר to Excel" = `bom` with `--out` in the save folder; reply with the rows, distinct
+  parts, total mass and whether `check_ok` (parts total = SolidWorks' count), then a line `[[OPEN <file>]]` (the
+  tab shows an Open button). `notes` (lightweight, no material) are said, not hidden.
+- A calculation (bolt torque, power / torque, thermal expansion, snap fit) = `calc.py`; show its lines with the
+  formulas and sources, never only the result. With `--xlsx` (in the save folder) add `[[OPEN <file>]]`: the
+  Excel has live formulas. Stress / deflection / factor of safety of their design stays Pro (gate above).
 - Dimension change = `set` on the global that drives it; a fillet = `fillet`; "is the assembly OK / what
   floats / what interferes" = `asm_check`. A script only for what no command does.
 - Anything else: a short `run` script. Library and its docs: {SCRIPTS} (swcad.py = PartBuilder) and

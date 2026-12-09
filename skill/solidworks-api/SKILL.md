@@ -125,6 +125,9 @@ the warnings before answering a complaint; a warning that repeats is a fix to th
 | Checking a part or assembly | `references/verification.md` |
 | Assemblies, mates, patterns, > 30 components, configurations | `references/assemblies.md` (start at section 13) |
 | Judging an existing model (how editable is it?) | `scripts/audit.py` (read-only, one line + JSON) |
+| Is it ready to release? (pre-release design check, one result card) | `swx release_check` / `scripts/releasecheck.py` |
+| BOM / parts list of an assembly to Excel | `swx bom` / `scripts/bom.py` (no openpyxl needed: `xlsxw.py`) |
+| A calculation the user can audit: bolt torque / preload, power-torque, thermal expansion, snap fit | `scripts/calc.py` (formula, numbers, source; Excel with live formulas) |
 | Standard holes, feature patterns, mirror inside a part | `references/part_features.md` |
 | Materials, mass, weight / material properties for BOM and title block | `references/materials_properties.md` |
 | Production drawings, BOM, sections, tolerances, PDF / DXF | `references/drawings.md` (`scripts/drawings.py`: one call) |
@@ -150,7 +153,8 @@ the warnings before answering a complaint; a warning that repeats is a fix to th
 - `swpanel_worker.py` + `swx.py` - warm worker and its client: `card` (compact model summary + what changed since the last look - read it
   instead of re-reading the feature tree), `info` (document, selection with geometry in part
   and assembly coordinates, features, equations, size), `set NAME=VALUE [--selected]` (in place), `fillet`, `save`,
-  `run script.py [--timeout S]`, `asm_check [--interference]` (assembly health, read-only) - ~0.2 s each
+  `run script.py [--timeout S]`, `asm_check [--interference]` (assembly health, read-only), `release_check`
+  (pre-release card), `bom` (BOM to Excel) - ~0.2 s each
   instead of a 2 s start-up per script (`references/panel.md`).
   `status` / `cancel` answer at once while a script runs: `cancel` (also the tab's Stop, a timeout - 600 s by
   default - or a killed `swx` call) stops the script at its next step and keeps the worker (`swctl.py`); call
@@ -168,6 +172,12 @@ the warnings before answering a complaint; a warning that repeats is a fix to th
 - `patterns.py` - turns a placement list into seeds + linear patterns. `hygiene.py` - stale locks, stall detector.
 - `daylog.py` - the day log: recorder (started by `connect()`, nothing to call) and the one-page day report.
 - `audit.py` - model health / editability score of any existing part or assembly.
+- `releasecheck.py` - pre-release design check: rebuild, files, material, required properties, duplicate part
+  numbers, mates, held, interference (fastener pairs = probably designed), sketches -> verdict + card lines + an
+  HTML card. `bom.py` - the BOM of an assembly to .xlsx (indented tree, parts list, details; checked against the
+  part instances SolidWorks counts). `xlsxw.py` - writes .xlsx with the standard library. `calc.py` - engineering
+  calculations with formula, numbers, unit and source, Excel with live formulas (stress / factor of safety of the
+  user's design is Pro: `pro/stress`).
 - `reviewlog.py` - the project's verification level + the log of every check; `review.py` - the one-page review PDF.
 - `drawings.py` - one call from a model to a checked drawing (views, model dimensions, section, tolerances,
   BOM + balloons, PDF / DXF). `drawtools.py` - extra dimensions picked on model edges.

@@ -63,6 +63,7 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "approve_q": "לבצע?",
         "approve_btn": "אשר",
         "reject_btn": "דחה",
+        "open_btn": "פתח",
         "you": "אתה",
         "you_av": "א",
         "ai_name": "סולסמית'",
@@ -136,6 +137,7 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "approve_q": "Go ahead?",
         "approve_btn": "Approve",
         "reject_btn": "Reject",
+        "open_btn": "Open",
         "you": "You",
         "you_av": "Y",
         "ai_name": "SolSmith",
@@ -514,6 +516,12 @@ class Bridge:
     INSIGHTS = {"ייצור": "mfg", "ייעול": "opt", "למה": "why", "שים לב": "warn", "הנחה": "asm", "שינוי": "chg",
                 "Manufacturing": "mfg", "Optimise": "opt", "Why": "why", "Note": "warn", "Assumption": "asm",
                 "Changed": "chg"}
+    # result-card rows (release_check card, calc checks): '[תקין] ...' -> a green / amber / red / blue tag
+    CHECKS = {"תקין": ("#123a29", "#5fe0a6"), "אזהרה": ("#3a2c08", "#f5c451"), "נכשל": ("#3b1518", "#ff9a9f"),
+              "מידע": ("#1b2540", "#9db6ff"), "Pass": ("#123a29", "#5fe0a6"), "Warn": ("#3a2c08", "#f5c451"),
+              "Fail": ("#3b1518", "#ff9a9f"), "Info": ("#1b2540", "#9db6ff")}
+    CHECK_BOX = ('<div class="chk" style="margin:6px 0 2px 0;padding:6px 9px;border:1px solid #2c313b;'
+                 'border-radius:8px;background:#121419">')
     UNITS = r"(?:mm³|mm²|mm|מ&quot;מ|ס&quot;מ|cm|m|kg|ק&quot;ג|gr|g|גרם|°|N·m|Nm|N|MPa|GPa|%|₪|\$|s|שנ'|min|דק')"
 
     @classmethod
@@ -523,12 +531,27 @@ class Bridge:
         import re
         num = re.compile(r"(?<![\w&#.,])((?:Ø|R|M(?=\d))?\d+(?:[.,]\d+)?(?:\s?[x×]\s?\d+(?:[.,]\d+)?)*\s?" + cls.UNITS + r")(?![\w])")
         tag = re.compile(r"^\s*\[(" + "|".join(cls.INSIGHTS) + r")\]\s*(.*)$")
-        out = []
+        chk = re.compile(r"^\s*\[(" + "|".join(cls.CHECKS) + r")\]\s*(.*)$")
+        out, box = [], []
+
+        def flush():
+            if box:
+                out.append(cls.CHECK_BOX + "".join(box) + "</div>")
+                box.clear()
         for line in (text or "").strip("\n").split("\n"):
             h = esc(line)
             h = num.sub(lambda m: '<span class="num%s">%s</span>' % (                   # Hebrew unit: keep RTL order
                 " he" if re.search("[\u0590-\u05ff]", m.group(1)) else "", m.group(1)), h)
             h = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", h)
+            m = chk.match(h)
+            if m:                                   # a result-card row: grouped with its neighbours in one box
+                bg, fg = cls.CHECKS[m.group(1)]
+                box.append(f'<div style="padding:3px 0;line-height:1.45"><span style="display:inline-block;'
+                           f'min-width:38px;text-align:center;font-size:10.5px;font-weight:700;border-radius:4px;'
+                           f'padding:0 6px;margin:0 7px;background:{bg};color:{fg}">{m.group(1)}</span>'
+                           f'{m.group(2)}</div>')
+                continue
+            flush()
             m = tag.match(h)
             if m:
                 out.append(f'<div class="ins {cls.INSIGHTS[m.group(1)]}"><span class="tag">{m.group(1)}</span>'
@@ -537,6 +560,7 @@ class Bridge:
                 out.append('<div class="li">' + re.sub(r"^\s*[-•]\s+", "", h) + "</div>")
             else:
                 out.append(f"<div>{h or '&nbsp;'}</div>")
+        flush()
         return "".join(out)
 
     def bubble(self, text, who="ai", t=None, card=""):
@@ -646,6 +670,18 @@ class Bridge:
     def img_card(self, paths):
         return "".join(f'<img class="shot" src="file:///{esc(p.replace(chr(92), "/"))}">' for p in paths
                        if os.path.exists(p))
+
+    def open_card(self, paths):
+        """An Open button per file Claude made ([[OPEN path]]): the BOM in Excel, a report in the browser."""
+        paths = [p for p in paths if os.path.isfile(p)]
+        if not paths:
+            return ""
+        self.opens = getattr(self, "opens", None) or []
+        btns = []
+        for p in paths:
+            self.opens.append(p)
+            btns.append((f"open:{len(self.opens) - 1}", f"{self.t('open_btn')} {os.path.basename(p)}", "no"))
+        return self.card(btns)
 
     def show_steps(self):
         """The live list under "Working...": the last 5 steps, each one line in plain words."""
@@ -957,6 +993,13 @@ class Bridge:
         elif flag == "intro_seen":
             self.set["intro_seen"] = installed_version()     # the short tour plays once
             self.save_settings()
+        elif flag.startswith("open:"):              # an Open button under a reply (open_card)
+            try:
+                p = (getattr(self, "opens", None) or [])[int(flag[5:])]
+                if p.lower().endswith(panel_steps.OPEN_EXT) and os.path.isfile(p):
+                    os.startfile(p)                    # Excel / the browser, not this pane
+            except Exception as e:
+                log(f"open failed: {e!r}"[:200])
         elif flag == "plan_edit":
             self.el("req").focus()
 
@@ -969,9 +1012,11 @@ class Bridge:
             show, plan, _marker = panel_steps.parse_reply(p)
             show, items = panel_steps.parse_agents(show)
             show, imgs = panel_steps.parse_images(show)
+            show, opens = panel_steps.parse_opens(show)
             show, pro = panel_steps.parse_pro(show)
-            if show or plan or imgs:
-                self.bubble(show, card=(self.plan_card(plan) if plan else "") + self.img_card(imgs))
+            if show or plan or imgs or opens:
+                self.bubble(show, card=(self.plan_card(plan) if plan else "") + self.img_card(imgs)
+                            + self.open_card(opens))
             if pro and not self.pro_active():
                 self.pro_card()
                 self.pro_card_due = False
@@ -1009,9 +1054,11 @@ class Bridge:
                 show, plan, _m = panel_steps.parse_reply(txt)
                 show, items = panel_steps.parse_agents(show)
                 show, imgs = panel_steps.parse_images(show)
+                show, opens = panel_steps.parse_opens(show)
                 show, pro = panel_steps.parse_pro(show)
-                if show or plan or imgs:
-                    self.bubble(show, card=(self.plan_card(plan) if plan else "") + self.img_card(imgs))
+                if show or plan or imgs or opens:
+                    self.bubble(show, card=(self.plan_card(plan) if plan else "") + self.img_card(imgs)
+                                + self.open_card(opens))
                 if pro and not self.pro_active():
                     self.pro_card()
                     self.pro_card_due = False
