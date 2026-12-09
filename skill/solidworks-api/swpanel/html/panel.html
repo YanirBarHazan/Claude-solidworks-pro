@@ -267,11 +267,11 @@
           foot: 'גם מהנדס טוב טועה לפעמים. בדוק מידות קריטיות מול השרטוט.',
           wh: 'שלום, אני סולסמית\'.', ws: 'אני עובד בתוך הקובץ הפתוח שלך, ומחכה ברקע עד שתפנה אליי.',
           tour: 'סיור קצר: מה אני יודע לעשות', later: 'אחר כך', close: 'סגור',
-          trh: 'מה אני רואה, ומה לא', trmore: 'איך זה עובד בפועל',
-          trust: ['רואה רק את הקבצים הפתוחים, ועובד רק על מה שביקשת',
-                  'שולח לקלוד בלבד, דרך החשבון האישי שלך',
-                  'לא שומר את השיחה אצלנו ולא מעביר לאף צד אחר',
-                  'מתעדכן רק באישורך, עם "מה חדש" וקישור לקוד'],
+          trh: 'מה אני רואה, ומה לא', trmore: 'פרטים מלאים',
+          trust: ['Claude עובד על המסמך הפתוח ועל תיקיית השמירה שבחרת.',
+                  'מה שכותבים עובר רק ל-Anthropic, דרך חשבון ה-Claude שלך. לא אלינו.',
+                  'השיחות נשמרות אצלך במחשב, וב-Anthropic לפי הגדרות החשבון שלך.',
+                  'שום עדכון לא מותקן בלי שתלחץ אישור.'],
           slides: [['בוחרים וכותבים', 'בוחרים פאה, פיצ\'ר או רכיב, וכותבים במילים מה לשנות. בעברית או באנגלית.'],
                    ['רואים כל צעד', 'בזמן העבודה מופיעה רשימת צעדים במילים פשוטות, עם שעון וכפתור עצירה.'],
                    ['סוכנים ברקע', 'עבודה ארוכה, כמו שרטוט או בדיקת התנגשויות, רצה במקביל על עותק מוסתר.'],
@@ -290,11 +290,11 @@
           foot: 'Good engineers make mistakes too. Check critical dimensions against the drawing.',
           wh: 'Hi, I am SolSmith.', ws: 'I work inside the file you have open, and wait in the background until you need me.',
           tour: 'Quick tour: what I can do', later: 'Later', close: 'Close',
-          trh: 'What I see, and what I do not', trmore: 'How it works in practice',
-          trust: ['I see only the open files, and work only on what you asked',
-                  'I send only to Claude, through your own account',
-                  'Nothing is kept by us or passed to anyone else',
-                  'I update only when you approve, with a short what is new and a link to the code'],
+          trh: 'What I see, and what I do not', trmore: 'Full details',
+          trust: ['Claude works on the open document and the save folder you chose.',
+                  'What you type goes only to Anthropic, through your Claude account. Not to us.',
+                  'Chats stay on this PC, and at Anthropic under your account settings.',
+                  'No update installs until you click to approve it.'],
           slides: [['Select and say it', 'Select a face, feature or component and say in words what to change.'],
                    ['See every step', 'While I work you see the steps in plain words, with a clock and a Stop button.'],
                    ['Agents in the background', 'Long jobs, like a drawing or a clash check, run in parallel on a hidden copy.'],
@@ -434,7 +434,7 @@
   <div class="trust">
     <div class="th"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#3ecf8e" stroke-width="1.6" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg><span id="trh">מה אני רואה, ומה לא</span></div>
     <div id="trl"></div>
-    <a id="trmore" onclick="act('privacy')">איך זה עובד בפועל</a>
+    <a id="trmore" onclick="act('privacy')">פרטים מלאים</a>
   </div>
   <div id="starters"></div>
 </div>
