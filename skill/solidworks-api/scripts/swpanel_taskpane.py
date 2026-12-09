@@ -280,6 +280,11 @@ def icon_bmp(path):
         f.write(struct.pack("<IiiHHIIiiII", 40, w, h, 1, 24, 0, len(pix), 2835, 2835, 0, 0) + pix)
 
 
+# the first screen's contact card: the maker's LinkedIn, and where a company asks for a tailored version.
+# Opened in the browser, never inside the pane.
+LINKEDIN_URL = ""            # TODO(yanir): the LinkedIn profile address
+QUOTE_URL = ""               # a form or mailto: for quotes; empty = the LinkedIn profile
+
 # the SolSmith mark (a section-view circle) as the reply avatar
 AI_MARK = ('<svg width="14" height="14" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12" fill="none" '
            'stroke="#e8ebf0" stroke-width="3"></circle><path d="M14 2 A12 12 0 0 1 14 26 Z" fill="#4d7cff"></path>'
@@ -1005,6 +1010,10 @@ class Bridge:
                 os.startfile(pro_license.PLANS_URL)
             except Exception as e:
                 log(f"pro link failed: {e!r}"[:200])
+        elif flag in ("linkedin", "quote"):
+            url = (QUOTE_URL if flag == "quote" else "") or LINKEDIN_URL
+            if url.startswith(("https://", "mailto:")):
+                os.startfile(url)                          # the browser / mail app, not this pane
         elif flag == "history":
             self.history_card()
         elif flag.startswith("resume:"):
