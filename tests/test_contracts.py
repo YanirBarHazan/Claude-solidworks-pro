@@ -73,7 +73,16 @@ def test_panel_prompt_lists_every_user_command():
     ("open", ["a.sldprt", "--hidden"]), ("close", ["--discard"]), ("save_as", ["b.sldprt", "--copy"]),
     ("configuration", ["--add", "LONG"]), ("component_config", ["--name", "P-1", "--config", "LONG", "--all"]),
     ("sheet", ["--scale", "1:5"]), ("bom", ["--balloons"]), ("chamfer", ["1", "--edges", "z", "--angle", "30"]),
-    ("undo", []), ("undo", ["3"])])
+    ("undo", []), ("undo", ["3"]),
+    ("pattern_components", ["P-1,Q-1", "--axis", "x", "--count", "4", "--spacing", "50", "--var", "ROW"]),
+    ("pattern_components", ["P-1", "--axis", "AX_C@HUB-1", "--count", "6", "--circular"]),
+    ("pattern_components", ["--modify", "PAT1", "--count", "5"]),
+    ("mirror_components", ["P-*", "--plane", "Right Plane"]),
+    ("sweep", ["GAP", "--from", "0", "--to", "10", "--steps", "6", "--a", "A-1", "--b", "B-1", "--keep"]),
+    ("add_view", ["detail", "--of", "Drawing View1", "--radius", "10"]), ("add_view", ["model", "--at", "300,200"]),
+    ("dimension_view", ["--view", "Drawing View1"]), ("dimension_view", []),
+    ("hole", ["M6", "--at", "10,0,5;30,0,5", "--type", "tap"]),
+    ("hole", ["M8", "--at", "0,0,0", "--depth", "12", "--var", "H_D"])])
 def test_contract_accepts(cmd, args):
     contract.check(cmd, args)
 
@@ -88,7 +97,10 @@ def test_contract_accepts(cmd, args):
     ("verify", ["mass"]), ("verify", ["--tol", "x"]), ("insert_component", []), ("make_drawing", []),
     ("replace_component", ["new.sldprt"]), ("components", ["x"]), ("open", []), ("close", ["x"]),
     ("save_as", []), ("component_config", ["--name", "P-1"]), ("chamfer", []), ("chamfer", ["1", "--edges", "w"]),
-    ("undo", ["many"])])
+    ("undo", ["many"]), ("pattern_components", ["P-1", "--count", "x"]), ("mirror_components", ["P-1"]),
+    ("mirror_components", ["--plane", "Right Plane"]), ("sweep", ["GAP", "--from", "0"]),
+    ("sweep", ["GAP", "--from", "a", "--to", "2"]), ("add_view", []), ("add_view", ["exploded"]),
+    ("dimension_view", ["x"]), ("revision", ["x"]), ("hole", ["M6"]), ("hole", ["M6", "--at", "0,0,0", "--type", "bore"])])
 def test_contract_rejects(cmd, args):
     with pytest.raises(contract.ContractError):
         contract.check(cmd, args)

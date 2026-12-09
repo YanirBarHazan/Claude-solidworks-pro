@@ -399,15 +399,12 @@ class Worker:
             # 2019: an equation change inside a component is silently ignored unless its document is active
             # (asmtools.edit_component_equation); the top document is re-activated in the finally below
             self.sw.ActivateDoc3(target.GetTitle(), False, 0, 0)
-        hidden = not target.Visible     # a background agent's part (--doc): its equation manager ignores changes
-        user = c.active_title(self.sw) if hidden else None      # while hidden, so show it for the moment
-        if hidden:
-            target.Visible = True
         try:
-            return self._set(top, target, args)
+            # a background agent's document (--doc) is hidden and not active: its equation manager ignores changes
+            # (live 2026-12-09, 2025: PINS_N stayed 3) - show and activate it for the moment
+            with swtools.shown(self, target):
+                return self._set(top, target, args)
         finally:
-            if hidden:
-                c.hide_for_background(self.sw, target, user)
             if target is not top:
                 self.sw.ActivateDoc3(top.GetTitle(), False, 0, 0)
                 top.ForceRebuild3(False)
@@ -558,6 +555,24 @@ class Worker:
     def undo(self, args):
         return swtools.undo(self, args)
 
+    def pattern_components(self, args):
+        return swtools.pattern_components(self, args)
+
+    def mirror_components(self, args):
+        return swtools.mirror_components(self, args)
+
+    def sweep(self, args):
+        return swtools.sweep(self, args)
+
+    def add_view(self, args):
+        return swtools.add_view(self, args)
+
+    def dimension_view(self, args):
+        return swtools.dimension_view(self, args)
+
+    def hole(self, args):
+        return swtools.hole(self, args)
+
     # ---------- fillet ----------
     def link_new_global(self, doc, feat, var, value):
         """Drive the feature's first dimension by a new global variable (as the skill does for its own parts)."""
@@ -699,6 +714,21 @@ class Worker:
         return v if v > 0 else None
 
     # ---------- after a stop ----------
+    def tree_back(self):
+        """Turn the FeatureManager tree back on where a script left it off (PartBuilder and asmtools.place_many
+        switch it off for speed and on again only in save(): a script that edits the user's open model without
+        saving left the tree frozen - new features missing until the file was closed and reopened, reported
+        2026-12-09). -> titles fixed."""
+        fixed = []
+        for d in self.open_docs():
+            fm = d.FeatureManager
+            if fm is not None and not fm.EnableFeatureTree:
+                fm.EnableFeatureTree = True
+                fm.UpdateFeatureTree()
+                fixed.append(d.GetTitle())
+        self.tree_fixed = fixed
+        return fixed
+
     def open_docs(self):
         """Every open document (the GetFirstDocument / GetNext walk used across the library)."""
         out, d = [], self.sw.GetFirstDocument()
@@ -857,7 +887,13 @@ def execute(w, cmd, args):
         return True, {"rev": REV}, ""
     try:
         w.sw.CommandInProgress = True
-        return _execute(w, cmd, args)
+        out = _execute(w, cmd, args)
+        if cmd == "run" or contract.COMMANDS[cmd].get("changes_model"):
+            try:
+                getattr(w, "tree_back", lambda: None)()
+            except Exception:
+                pass                  # never fail a finished command over the tree
+        return out
     finally:
         try:
             w.sw.CommandInProgress = False

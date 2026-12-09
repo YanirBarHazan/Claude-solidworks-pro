@@ -154,7 +154,8 @@ the warnings before answering a complaint; a warning that repeats is a fix to th
   instead of a 2 s start-up per script. Structured tools (`swtools.py`), one call each instead of a script:
   `components`, `mass`, `measure`, `verify`, `drawing_check`, `export`, `rebuild`, `component_state`,
   `feature_state`, `property`, `material`, `insert_component`, `mate`, `replace_component`, `make_drawing`,
-  `open`, `close`, `save_as`, `configuration`, `component_config`, `sheet`, `bom`, `chamfer`, `undo`
+  `open`, `close`, `save_as`, `configuration`, `component_config`, `sheet`, `bom`, `chamfer`, `undo`,
+  `pattern_components`, `mirror_components`, `sweep`, `add_view`, `dimension_view`, `hole`
   (`python swx.py` lists their arguments; checked live by `live_tools_test.py` on a copy of an assembly)
   (`references/panel.md`).
   `status` / `cancel` answer at once while a script runs: `cancel` (also the tab's Stop, a timeout - 600 s by

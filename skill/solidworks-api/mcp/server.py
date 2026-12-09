@@ -39,7 +39,10 @@ TOOL_FOR = {"ping": "solidworks_status", "card": "model_card", "info": "model_in
             "mate": "add_mate", "replace_component": "replace_component", "make_drawing": "make_drawing",
             "open": "open_document", "close": "close_document", "save_as": "save_document_as",
             "configuration": "configurations", "component_config": "component_configuration", "sheet": "drawing_sheets",
-            "bom": "drawing_bom", "chamfer": "add_chamfer", "undo": "undo"}
+            "bom": "drawing_bom", "chamfer": "add_chamfer", "undo": "undo",
+            "pattern_components": "pattern_components", "mirror_components": "mirror_components",
+            "sweep": "sweep_global", "add_view": "add_drawing_view", "dimension_view": "dimension_drawing_view",
+            "hole": "add_hole"}
 
 INSTRUCTIONS = """You drive the user's running SolidWorks as a senior mechanical engineer would.
 Before any design work call engineering_guide("index") once and follow it. The rules that matter most:
@@ -338,6 +341,64 @@ def add_chamfer(distance_mm: float, edges: Literal["selected", "x", "y", "z"] = 
 @server.tool(name="undo", annotations=CHANGE, description=_desc("undo"))
 def undo(steps: int = 1, doc: str | None = None) -> str:
     return _call("undo", [str(steps)] + _d(doc))
+
+
+@server.tool(name="pattern_components", annotations=CHANGE, description=_desc("pattern_components"))
+def pattern_components(seeds: str | None = None, axis: str | None = None, count: int | None = None,
+                       spacing: float | None = None, circular: bool = False, axis2: str | None = None,
+                       count2: int | None = None, spacing2: float | None = None, flip: bool = False,
+                       name: str | None = None, var: str | None = None, modify: str | None = None,
+                       doc: str | None = None) -> str:
+    a = [seeds] if seeds else []
+    for flag, v in (("--axis", axis), ("--count", count), ("--spacing", spacing), ("--axis2", axis2),
+                    ("--count2", count2), ("--spacing2", spacing2), ("--name", name), ("--var", var),
+                    ("--modify", modify)):
+        if v is not None:
+            a += [flag, str(v)]
+    return _call("pattern_components", a + (["--circular"] if circular else []) + (["--flip"] if flip else [])
+                 + _d(doc))
+
+
+@server.tool(name="mirror_components", annotations=CHANGE, description=_desc("mirror_components"))
+def mirror_components(components: str, plane: str, doc: str | None = None) -> str:
+    return _call("mirror_components", [components, "--plane", plane] + _d(doc))
+
+
+@server.tool(name="sweep_global", annotations=CHANGE, description=_desc("sweep"))
+def sweep_global(name: str, start: float, end: float, steps: int = 5, a: str | None = None, b: str | None = None,
+                 interference: bool = True, keep: bool = False, doc: str | None = None) -> str:
+    return _call("sweep", [name, "--from", str(start), "--to", str(end), "--steps", str(steps)]
+                 + (["--a", a, "--b", b] if a and b else []) + ([] if interference else ["--no-interference"])
+                 + (["--keep"] if keep else []) + _d(doc))
+
+
+@server.tool(name="add_drawing_view", annotations=CHANGE, description=_desc("add_view"))
+def add_drawing_view(kind: Literal["projected", "section", "detail", "model"], of: str | None = None,
+                     at_mm: str | None = None, orientation: str | None = None, model: str | None = None,
+                     scale: str | None = None, radius_mm: float | None = None, center_mm: str | None = None,
+                     label: str | None = None, doc: str | None = None) -> str:
+    a = [kind]
+    for flag, v in (("--of", of), ("--at", at_mm), ("--orientation", orientation), ("--model", model),
+                    ("--scale", scale), ("--radius", radius_mm), ("--center", center_mm), ("--label", label)):
+        if v is not None:
+            a += [flag, str(v)]
+    return _call("add_view", a + _d(doc))
+
+
+@server.tool(name="dimension_drawing_view", annotations=CHANGE, description=_desc("dimension_view"))
+def dimension_drawing_view(view: str | None = None, tidy: bool = True, doc: str | None = None) -> str:
+    return _call("dimension_view", (["--view", view] if view else []) + ([] if tidy else ["--no-tidy"]) + _d(doc))
+
+
+@server.tool(name="add_hole", annotations=CHANGE, description=_desc("hole"))
+def add_hole(size: str, at_mm: str, kind: Literal["clearance", "tap", "drill"] = "clearance",
+             depth_mm: float | None = None, diameter_mm: float | None = None, name: str | None = None,
+             var: str | None = None, doc: str | None = None) -> str:
+    a = [size, "--at", at_mm, "--type", kind]
+    for flag, v in (("--depth", depth_mm), ("--diameter", diameter_mm), ("--name", name), ("--var", var)):
+        if v is not None:
+            a += [flag, str(v)]
+    return _call("hole", a + _d(doc))
 
 
 @server.tool(name="worker_status", annotations=READ, description=contract.COMMANDS["status"]["summary"])

@@ -14,8 +14,10 @@ Each tool ships only after a live run on 2019 and 2025 with its numbers checked.
 8 `component_state`, 12 `mass`, 15 `make_drawing`, 16 `drawing_check`, 17 + 25 `export`, 18 via `property`,
 24 `verify`, 26 `feature_state`, 27 `property`, 28 `material`, 32 `rebuild` (4 and 5 = `asm_check`).
 Batch 2 the same day, live 42 / 42 with batch 1: 9 `component_config`, 21 `bom`, 23 `sheet` (scale), 29 `chamfer`,
-31 `configuration`, 33 `open` / `close`, 34 `save_as`, 35 `undo`. Not yet: 10, 11, 13, 19, 20, 22, 30, and the
-2019 run of all of them.
+31 `configuration`, 33 `open` / `close`, 34 `save_as`, 35 `undo`. Batch 3 the same day, live with the rest: 10
+`pattern_components` (linear, 2 directions, circular; globals; --modify), 11 `mirror_components`, 13 `sweep`,
+19 `add_view` (projected / section / detail / model), 20 `dimension_view`, 30 `hole`. Row 22 (revision table)
+is Pro (PLANS.md, advanced drawings): `pro/drawings/revision.py`. Not yet: the 2019 run of all of them.
 
 | # | Tool | What it does | Answers with |
 |---|---|---|---|

@@ -1254,7 +1254,15 @@ def run(clear_stop=True):
     ctl.Navigate2("file:///" + os.path.join(PANEL, "panel.html").replace("\\", "/") + "#" + lang)
     while ctl.ReadyState != 4 and time.time() - t0 < 15:
         time.sleep(0.05)
-    _get(tp, "ShowView")
+    # the tab stays in the background (its icon in the Task Pane): brought to the front only the first time ever, so
+    # a new user finds it, or when the user turned "show_on_start" on - it used to jump to the front every time
+    # SolidWorks started, which users found pushy (2026-12-09)
+    st = read_json(SETTINGS, {}) or {}
+    if st.get("show_on_start") or not st.get("tab_shown_once"):
+        _get(tp, "ShowView")
+        if not st.get("tab_shown_once"):
+            st["tab_shown_once"] = True
+            write_json(SETTINGS, st)
     log(f"tab ready in {time.time() - t0:.2f} s, rev={rev}, claude={find_claude()}")
     br = None
     try:

@@ -806,6 +806,307 @@
       ],
       "result": "{doc, steps, features_removed, features_added, rebuild_errors, saved}"
     },
+    "pattern_components": {
+      "summary": "Linear (one or two directions) or --circular pattern of components along x / y / z (an origin axis made once) or a named axis / edge; count and spacing are driven by new globals (--var P: P_N, P_S). --modify NAME changes an existing pattern's count / spacing in place.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "seeds",
+          "kind": "text",
+          "help": "components to pattern: PART-1 or PART-1,PART-2 (* allowed)"
+        },
+        {
+          "name": "--axis",
+          "kind": "option",
+          "help": "x, y, z or a named axis / edge (AX_HOLE@PART-1)"
+        },
+        {
+          "name": "--count",
+          "kind": "option",
+          "help": "instances in direction 1, seed included",
+          "number": true
+        },
+        {
+          "name": "--spacing",
+          "kind": "option",
+          "help": "mm (linear) or total angle in degrees (circular, default 360)",
+          "number": true
+        },
+        {
+          "name": "--axis2",
+          "kind": "option",
+          "help": "second direction (linear)"
+        },
+        {
+          "name": "--count2",
+          "kind": "option",
+          "help": "instances in direction 2",
+          "number": true
+        },
+        {
+          "name": "--spacing2",
+          "kind": "option",
+          "help": "mm in direction 2",
+          "number": true
+        },
+        {
+          "name": "--circular",
+          "kind": "flag",
+          "help": "circular pattern about --axis"
+        },
+        {
+          "name": "--flip",
+          "kind": "flag",
+          "help": "the other way along the axis"
+        },
+        {
+          "name": "--name",
+          "kind": "option",
+          "help": "feature name"
+        },
+        {
+          "name": "--var",
+          "kind": "option",
+          "help": "prefix of the new globals (default: the feature name)"
+        },
+        {
+          "name": "--modify",
+          "kind": "option",
+          "help": "an existing pattern to change (with --count / --spacing)"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, pattern, kind, seeds, axis, count, spacing_mm | total_angle_deg, globals, instances, rebuild_errors, saved} | --modify: {pattern, before, after}"
+    },
+    "mirror_components": {
+      "summary": "Mirror components about a plane (the assembly's or PL_X@PART-1): new instances of the same files, placed as the mirror image.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "components",
+          "kind": "text",
+          "required": true,
+          "help": "PART-1 or PART-1,PART-2 (* allowed)"
+        },
+        {
+          "name": "--plane",
+          "kind": "option",
+          "required": true,
+          "help": "mirror plane"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, mirrored, plane, feature, instances, mate_errors, rebuild_errors, saved}"
+    },
+    "sweep": {
+      "summary": "Drive a global variable from --from to --to in --steps: per step rebuild and mate errors, interfering pairs (assembly) or size and mass (part), and the --a / --b distance. The value is put back unless --keep.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "global",
+          "kind": "text",
+          "required": true,
+          "help": "global variable name"
+        },
+        {
+          "name": "--from",
+          "kind": "option",
+          "required": true,
+          "help": "first value",
+          "number": true
+        },
+        {
+          "name": "--to",
+          "kind": "option",
+          "required": true,
+          "help": "last value",
+          "number": true
+        },
+        {
+          "name": "--steps",
+          "kind": "option",
+          "help": "2 to 50 (default 5)",
+          "number": true
+        },
+        {
+          "name": "--a",
+          "kind": "option",
+          "help": "entity to measure from at each step"
+        },
+        {
+          "name": "--b",
+          "kind": "option",
+          "help": "entity to measure to"
+        },
+        {
+          "name": "--no-interference",
+          "kind": "flag",
+          "help": "skip the interference check (faster)"
+        },
+        {
+          "name": "--keep",
+          "kind": "flag",
+          "help": "leave the last value"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, global, was, steps[{value, rebuild_errors, mate_errors, interference_mm3, pairs, distance_mm | size_mm, mass_kg}], worst, clear_at, steps_with_errors, kept, saved}"
+    },
+    "add_view": {
+      "summary": "Add a drawing view: projected (from --of), section (A-A through the middle of --of), detail (circle on --of, 2x scale) or model (*Isometric or --orientation). Placed at --at X,Y mm or in the first free place beside the parent.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "kind",
+          "kind": "text",
+          "required": true,
+          "help": "projected, section, detail or model",
+          "choices": [
+            "projected",
+            "section",
+            "detail",
+            "model"
+          ]
+        },
+        {
+          "name": "--of",
+          "kind": "option",
+          "help": "parent view (default: the first view)"
+        },
+        {
+          "name": "--at",
+          "kind": "option",
+          "help": "X,Y on the sheet, mm"
+        },
+        {
+          "name": "--orientation",
+          "kind": "option",
+          "help": "model view: *Isometric, *Front, *Top ..."
+        },
+        {
+          "name": "--model",
+          "kind": "option",
+          "help": "model view: the part / assembly file"
+        },
+        {
+          "name": "--scale",
+          "kind": "option",
+          "help": "own scale, e.g. 2:1"
+        },
+        {
+          "name": "--radius",
+          "kind": "option",
+          "help": "detail circle radius on the sheet, mm",
+          "number": true
+        },
+        {
+          "name": "--center",
+          "kind": "option",
+          "help": "detail circle centre X,Y on the sheet, mm"
+        },
+        {
+          "name": "--label",
+          "kind": "option",
+          "help": "detail label"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, view, kind, of, scale, center_mm, size_mm, on_sheet, views, saved}"
+    },
+    "dimension_view": {
+      "summary": "Import the model dimensions into one view (--view) or all, remove repeats, auto-arrange and move diameter / radius texts clear; dimensions per view before / after, dangling, off-sheet.",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "--view",
+          "kind": "option",
+          "help": "one view (default: all on the current sheet)"
+        },
+        {
+          "name": "--no-tidy",
+          "kind": "flag",
+          "help": "leave the positions as imported"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{doc, views[{view, before, after, dangling, off_sheet}], added, repeats_removed, dangling, off_sheet, saved}"
+    },
+    "hole": {
+      "summary": "Hole Wizard holes (ISO clearance / tapped / drilled) at points on a face of a part (mm; the first point picks the face); through all, or --depth driven by a new global (--var).",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "size",
+          "kind": "text",
+          "required": true,
+          "help": "M6, M8 ... (drill: the diameter)"
+        },
+        {
+          "name": "--at",
+          "kind": "option",
+          "required": true,
+          "help": "X,Y,Z[;X,Y,Z...] mm on one face"
+        },
+        {
+          "name": "--type",
+          "kind": "option",
+          "help": "default clearance",
+          "choices": [
+            "clearance",
+            "tap",
+            "drill"
+          ]
+        },
+        {
+          "name": "--depth",
+          "kind": "option",
+          "help": "mm (default through all)",
+          "number": true
+        },
+        {
+          "name": "--diameter",
+          "kind": "option",
+          "help": "mm, instead of the ISO table",
+          "number": true
+        },
+        {
+          "name": "--name",
+          "kind": "option",
+          "help": "feature name"
+        },
+        {
+          "name": "--var",
+          "kind": "option",
+          "help": "global for the depth"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "full path of another open or closed document instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{feature, type, size, diameter_mm, depth_mm, holes, points_mm, global, volume_removed_mm3, rebuild_errors, saved}"
+    },
     "snapshot": {
       "summary": "Save a picture (PNG) of a document, for the tab's chat and the agents strip. The document is shown for a moment and the user's active document comes back.",
       "changes_model": false,

@@ -997,3 +997,666 @@ def undo(w, args):
     return {"doc": doc.GetTitle(), "steps": n, "features_removed": [x for x in before if x not in after][:50],
             "features_added": [x for x in after if x not in before][:50], "rebuild_errors": w.errors(doc),
             "saved": False}
+
+
+# ================================================================ batch 3: patterns, mirror, sweep, views, revision, hole
+def _origin_planes(doc):
+    """The document's three origin planes in tree order (Front, Top, Right - whatever their language)."""
+    out, f = [], doc.FirstFeature()
+    while f is not None and len(out) < 3:
+        f = T(f, "IFeature")
+        if f.GetTypeName2() == "RefPlane":
+            out.append(f.Name)
+        f = f.GetNextFeature()
+    if len(out) < 3:
+        raise RuntimeError("the document has no three origin planes")
+    return out
+
+
+def _last_feature(doc, type_name):
+    f, last = doc.FirstFeature(), None
+    while f is not None:
+        f = T(f, "IFeature")
+        if f.GetTypeName2() == type_name:
+            last = f
+        f = f.GetNextFeature()
+    return last
+
+
+def _direction(doc, spec):
+    """A pattern direction: x | y | z = an axis of the document's origin (made once as AX_X / AX_Y / AX_Z from two
+    origin planes), else a named axis or edge (AX_HOLE@PART-1)."""
+    s = spec.strip()
+    if s.lower() not in ("x", "y", "z"):
+        return s
+    name = f"AX_{s.upper()}"
+    if feature_by_name(doc, name) is not None:
+        return name
+    front, top, right = _origin_planes(doc)
+    a, b = {"x": (top, front), "y": (front, right), "z": (top, right)}[s.lower()]
+    doc.ClearSelection2(True)
+    ok = doc.Extension.SelectByID2(a, "PLANE", 0, 0, 0, False, 0, None, 0) and \
+        doc.Extension.SelectByID2(b, "PLANE", 0, 0, 0, True, 0, None, 0) and doc.InsertAxis2(True)
+    doc.ClearSelection2(True)
+    f = _last_feature(doc, "RefAxis") if ok else None
+    if f is None:
+        raise RuntimeError(f"could not make the axis {name} from {a} and {b}")
+    f.Name = name
+    return name
+
+
+def _select_marked_comps(doc, comps, mark):
+    sm = T(doc.SelectionManager, "ISelectionMgr")
+    for c in comps:
+        sd = T(sm.CreateSelectData(), "ISelectData")
+        sd.Mark = mark
+        if not c.Select4(True, sd, False):
+            raise RuntimeError(f"cannot select component {c.Name2}")
+
+
+def _comps_list(doc, spec):
+    """Components named in a comma list (patterns allowed), each once, in order."""
+    out, seen = [], set()
+    for part in [x.strip() for x in spec.split(",") if x.strip()]:
+        for c in match_comps(doc, part):
+            if c.Name2 not in seen:
+                seen.add(c.Name2)
+                out.append(c)
+    return out
+
+
+def _link_globals(doc, feat, pairs):
+    """pairs: [(global name, value, system value to find among the feature's dimensions)]. Each global is added and
+    drives the feature dimension with that value. -> {global: dimension} (missing ones are not in it)."""
+    import asmtools
+    eq = T(doc.GetEquationMgr(), "IEquationMgr")
+    dims = asmtools.feature_dims(feat)
+    used, out = set(), {}
+    for var, value, sysval in pairs:
+        hit = next((n for n, v in dims if n not in used and abs(v - sysval) < 1e-9), None)
+        if hit is None:
+            continue
+        used.add(hit)
+        dname = "@".join(hit.split("@")[:2])
+        if eq.Add2(-1, f'"{var}"= {value:g}', False) < 0 or eq.Add2(-1, f'"{dname}" = "{var}"', False) < 0:
+            raise RuntimeError(f"could not add equations for {var} / {dname}")
+        out[var] = dname
+    eq.EvaluateAll()
+    return out
+
+
+def pattern_components(w, args):
+    """Linear (one or two directions) or --circular pattern of components; the counts and spacings are driven by new
+    globals (--var P: P_N, P_S, P_N2, P_S2). --modify NAME changes an existing pattern's count / spacing in place."""
+    doc, rest = w.target(args)
+    need(doc, "assembly", "pattern_components")
+    pos, opt, fl = parse(rest, flags=("--circular", "--flip"),
+                         options=("--axis", "--count", "--spacing", "--axis2", "--count2", "--spacing2", "--name",
+                                  "--var", "--modify"))
+    with shown(w, doc):
+        if "--modify" in opt:
+            return _modify_pattern(w, doc, opt)
+        if not pos:
+            raise ValueError("pattern_components: name the seed components (PART-1 or PART-1,PART-2)")
+        return _new_pattern(w, doc, pos[0], opt, fl)
+
+
+def _new_pattern(w, doc, seeds_spec, opt, fl):
+    import math
+    if "--axis" not in opt or "--count" not in opt:
+        raise ValueError("pattern_components needs --axis (x, y, z or a named axis / edge) and --count")
+    seeds = _comps_list(doc, seeds_spec)
+    circ = "--circular" in fl
+    n = int(float(opt["--count"]))
+    if n < 2:
+        raise ValueError("--count: 2 or more (the seed counts)")
+    if circ:
+        sp = float(opt.get("--spacing", 360))          # circular: the total angle, instances equally spaced
+    else:
+        if "--spacing" not in opt:
+            raise ValueError("a linear pattern needs --spacing (mm)")
+        sp = float(opt["--spacing"])
+    n2 = int(float(opt.get("--count2", 1)))
+    sp2 = float(opt.get("--spacing2", 0))
+    ax1 = _direction(doc, opt["--axis"])
+    ax2 = _direction(doc, opt["--axis2"]) if "--axis2" in opt else None
+    names_before = {x.Name2 for x in comps_of(doc, top_only=False)}
+    fm = doc.FeatureManager
+    doc.ClearSelection2(True)
+    _select_marked_comps(doc, seeds, 1)
+    _select_entity(w, doc, ax1, True, 2)
+    if ax2 and not circ:
+        _select_entity(w, doc, ax2, True, 4)
+    if circ:
+        f = fm.FeatureCircularPattern5(n, math.radians(sp), "--flip" in fl, "NULL", False, True, False, False, False,
+                                       False, 1, 0, "NULL", False)
+    else:
+        f = fm.FeatureLinearPattern2(n, sp / MM, n2, sp2 / MM if n2 > 1 else 0.01, "--flip" in fl, False, "NULL",
+                                     "NULL", False)
+    doc.ClearSelection2(True)
+    if f is None:
+        raise RuntimeError(f"SolidWorks did not create the {'circular' if circ else 'linear'} pattern (axis {ax1})")
+    f = T(f, "IFeature")
+    existing = {x["name"] for x in w.features(doc, 100000)}
+    name = opt.get("--name") or next(f"PAT{i}" for i in range(1, 999) if f"PAT{i}" not in existing)
+    f.Name = name
+    var = opt.get("--var") or name
+    pairs = [(f"{var}_N", n, float(n)), (f"{var}_S", sp, math.radians(sp) if circ else sp / MM)]
+    if n2 > 1 and not circ:
+        pairs += [(f"{var}_N2", n2, float(n2)), (f"{var}_S2", sp2, sp2 / MM)]
+    r = {"doc": doc.GetTitle(), "pattern": name, "kind": "circular" if circ else "linear",
+         "seeds": [c.Name2 for c in seeds], "axis": ax1, "count": n,
+         ("total_angle_deg" if circ else "spacing_mm"): sp}
+    if n2 > 1 and not circ:
+        r.update(axis2=ax2, count2=n2, spacing2_mm=sp2)
+    try:
+        r["globals"] = _link_globals(doc, f, pairs)
+        missing = [p[0] for p in pairs if p[0] not in r["globals"]]
+        if missing:
+            r["global_error"] = f"not linked (dimension not found): {missing}"
+    except Exception as e:
+        r["global_error"] = f"{type(e).__name__}: {e}"[:200]
+    doc.ForceRebuild3(False)
+    r["instances"] = sorted(x.Name2 for x in comps_of(doc, top_only=False) if x.Name2 not in names_before)
+    r["rebuild_errors"] = w.errors(doc)
+    r["saved"] = False
+    return r
+
+
+def _pattern_numbers(data, linear):
+    import math
+    if linear:
+        return {"count": data.D1TotalInstances, "spacing_mm": round(data.D1Spacing * MM, 4),
+                "count2": data.D2TotalInstances, "spacing2_mm": round(data.D2Spacing * MM, 4)}
+    return {"count": data.TotalInstances, "angle_deg": round(math.degrees(data.Spacing), 4)}
+
+
+def _modify_pattern(w, doc, opt):
+    import math
+    import asmtools
+    name = opt["--modify"]
+    f = feature_by_name(doc, name)
+    if f is None:
+        raise KeyError(f"no pattern {name!r}")
+    drivers = [e for e in asmtools.equations(doc) if f"@{name}\"" in e.split("=")[0]]
+    if drivers:
+        raise ValueError(f"{name} is driven by globals ({'; '.join(drivers)}): change them with set")
+    typ = f.GetTypeName2()
+    iface = {"LocalLPattern": "ILocalLinearPatternFeatureData",
+             "LocalCirPattern": "ILocalCircularPatternFeatureData"}.get(typ)
+    if iface is None:
+        raise ValueError(f"{name} is a {typ}, not a component linear / circular pattern")
+    linear = typ == "LocalLPattern"
+    data = T(f.GetDefinition(), iface)
+    if not data.AccessSelections(doc, None):
+        raise RuntimeError(f"cannot edit {name}")
+    r = {"doc": doc.GetTitle(), "pattern": name, "kind": "linear" if linear else "circular",
+         "before": _pattern_numbers(data, linear)}
+    if linear:
+        if "--count" in opt:
+            data.D1TotalInstances = int(float(opt["--count"]))
+        if "--spacing" in opt:
+            data.D1Spacing = float(opt["--spacing"]) / MM
+        if "--count2" in opt:
+            data.D2TotalInstances = int(float(opt["--count2"]))
+        if "--spacing2" in opt:
+            data.D2Spacing = float(opt["--spacing2"]) / MM
+    else:
+        if "--count" in opt:
+            data.TotalInstances = int(float(opt["--count"]))
+        if "--spacing" in opt:
+            data.Spacing = math.radians(float(opt["--spacing"]))
+    if not f.ModifyDefinition(data, doc, None):
+        data.ReleaseSelectionAccess()
+        raise RuntimeError(f"SolidWorks did not change {name}")
+    doc.ForceRebuild3(False)
+    r["after"] = _pattern_numbers(T(f.GetDefinition(), iface), linear)
+    r["rebuild_errors"] = w.errors(doc)
+    r["saved"] = False
+    return r
+
+
+def mirror_components(w, args):
+    """Mirror components about a plane (the assembly's or PL_X@PART-1): new instances of the same files placed and
+    oriented as the mirror image (no new 'opposite hand' files)."""
+    import pythoncom
+    from win32com.client import VARIANT
+    doc, rest = w.target(args)
+    need(doc, "assembly", "mirror_components")
+    pos, opt, _fl = parse(rest, options=("--plane",))
+    if not pos:
+        raise ValueError("mirror_components: name the components (PART-1 or PART-*)")
+    comps = _comps_list(doc, pos[0])
+    names_before = {x.Name2 for x in comps_of(doc, top_only=False)}
+    with shown(w, doc):
+        doc.ClearSelection2(True)
+        _select_entity(w, doc, opt["--plane"], False)
+        plane = T(doc.SelectionManager, "ISelectionMgr").GetSelectedObject6(1, -1)
+        doc.ClearSelection2(True)
+        if plane is None:
+            raise KeyError(f"no plane {opt['--plane']!r}")
+        arr = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, [c._oleobj_ for c in comps])
+        orient = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_I4,
+                         [k("swMirrorComponentOrientation_RotatePlaneY", 0)] * len(comps))
+        res = T(doc, "IAssemblyDoc").MirrorComponents3(plane, arr, orient, False, None, False, None, 0, "", "", 0,
+                                                       False, False, False)
+        doc.ForceRebuild3(False)
+    new = sorted(x.Name2 for x in comps_of(doc, top_only=False) if x.Name2 not in names_before)
+    if not new and not res:
+        raise RuntimeError(f"SolidWorks did not mirror {[c.Name2 for c in comps]} about {opt['--plane']}")
+    f, x = None, doc.FirstFeature()
+    while x is not None:
+        x = T(x, "IFeature")
+        if "mirror" in x.GetTypeName2().lower():
+            f = x
+        x = x.GetNextFeature()
+    import asmtools
+    return {"doc": doc.GetTitle(), "mirrored": [c.Name2 for c in comps], "plane": opt["--plane"],
+            "feature": f.Name if f is not None else None, "instances": new,
+            "mate_errors": [{"mate": n, "error": c} for n, c, _w in asmtools.mate_errors(doc)],
+            "rebuild_errors": w.errors(doc), "saved": False}
+
+
+def _interferences(doc):
+    """{'A-1 + B-2': mm3} of every interfering pair of components (instances kept apart, unlike
+    asmtools.interferences which groups by file)."""
+    mgr = T(T(doc, "IAssemblyDoc").InterferenceDetectionManager, "IInterferenceDetectionMgr")
+    mgr.TreatCoincidenceAsInterference = False
+    mgr.IncludeMultibodyPartInterferences = False
+    out = {}
+    try:
+        for itf in (mgr.GetInterferences() or ()):
+            itf = T(itf, "IInterference")
+            key = " + ".join(sorted(T(c, "IComponent2").Name2 for c in itf.Components))
+            out[key] = out.get(key, 0.0) + itf.Volume * 1e9
+    finally:
+        mgr.Done()
+    return out
+
+
+def sweep(w, args):
+    """Drive a global variable through a range: at each step rebuild errors, mate errors and interfering pairs (an
+    assembly) or size and mass (a part), and --a / --b the distance between two entities. The value is put back
+    at the end unless --keep. Answers with a row per step and the worst step."""
+    doc, rest = w.target(args)
+    need(doc, "model", "sweep")
+    pos, opt, fl = parse(rest, flags=("--keep", "--no-interference"),
+                         options=("--from", "--to", "--steps", "--a", "--b"))
+    if not pos:
+        raise ValueError("sweep: name the global variable")
+    var = pos[0]
+    eq = T(doc.GetEquationMgr(), "IEquationMgr")
+    idx = {eq.Equation(i).split("=")[0].strip().strip('"'): i for i in range(eq.GetCount()) if eq.GlobalVariable(i)}
+    if var not in idx:
+        raise KeyError(f"{var} is not a global variable of {doc.GetTitle()}; globals: {sorted(idx)}")
+    i = idx[var]
+    old_eq, old_val = eq.Equation(i), eq.Value(i)
+    lo, hi = float(opt["--from"]), float(opt["--to"])
+    n = int(float(opt.get("--steps", 5)))
+    if not 2 <= n <= 50:
+        raise ValueError("--steps: 2 to 50")
+    values = [round(lo + (hi - lo) * j / (n - 1), 6) for j in range(n)]
+    asm = doc.GetType() == 2
+    import asmtools
+    rows = []
+    t0 = time.time()
+    doc_args = ["--doc", doc.GetPathName()] if "--doc" in args else []
+    with shown(w, doc):
+        try:
+            for v in values:
+                eq.SetEquation(i, f'"{var}" = {v:g}')
+                eq.EvaluateAll()
+                doc.ForceRebuild3(False)
+                row = {"value": v, "rebuild_errors": len(w.errors(doc))}
+                if asm:
+                    row["mate_errors"] = len(asmtools.mate_errors(doc))
+                    if "--no-interference" not in fl:
+                        pairs = _interferences(doc)
+                        row["interference_mm3"] = round(sum(pairs.values()), 3)
+                        row["pairs"] = {a: round(b, 3) for a, b in pairs.items()}
+                else:
+                    row["size_mm"] = w.size(doc)
+                    mp = mass_props(doc)
+                    row["mass_kg"] = mp["mass_kg"] if mp else None
+                if "--a" in opt and "--b" in opt:
+                    try:
+                        m = measure(w, ["--a", opt["--a"], "--b", opt["--b"]] + doc_args)
+                        row["distance_mm"] = m.get("distance_mm")
+                    except Exception as e:
+                        row["distance_error"] = str(e)[:120]
+                rows.append(row)
+        finally:
+            if "--keep" not in fl:
+                eq.SetEquation(i, old_eq)
+                eq.EvaluateAll()
+                doc.ForceRebuild3(False)
+    r = {"doc": doc.GetTitle(), "global": var, "was": round(old_val, 6), "steps": rows,
+         "seconds": round(time.time() - t0, 2), "kept": values[-1] if "--keep" in fl else None,
+         "steps_with_errors": [x["value"] for x in rows if x["rebuild_errors"] or x.get("mate_errors")]}
+    if any("interference_mm3" in x for x in rows):
+        worst = max(rows, key=lambda x: x.get("interference_mm3", 0))
+        r["worst"] = {"value": worst["value"], "interference_mm3": worst["interference_mm3"]}
+        r["clear_at"] = [x["value"] for x in rows if not x.get("interference_mm3")]
+    elif any(x.get("distance_mm") is not None for x in rows):
+        worst = min((x for x in rows if x.get("distance_mm") is not None), key=lambda x: x["distance_mm"])
+        r["worst"] = {"value": worst["value"], "distance_mm": worst["distance_mm"]}
+    r["saved"] = False
+    return r
+
+
+# ---------------------------------------------------------------- drawing views
+def _sheet_size(drw):
+    p = T(drw.GetCurrentSheet(), "ISheet").GetProperties2()
+    return p[5], p[6]
+
+
+def _free_spot(drw, parent, wv, hv, aligned=None):
+    """Centre (m) of a free place for a view wv x hv. aligned: "both" (a projected view: on the parent's row or
+    column), "column" (a section from a horizontal cut: on the parent's column) - SolidWorks keeps those aligned
+    with the parent, whatever position is asked; else anywhere, nearest the parent first. The title block corner
+    (lower right) is kept free."""
+    import drawings
+    W, H = _sheet_size(drw)
+    boxes = [tuple(v.GetOutline()) for v in drawings.views_of(drw)]
+    gap = 0.01
+
+    def free(cx, cy):
+        x0, y0, x1, y1 = cx - wv / 2, cy - hv / 2, cx + wv / 2, cy + hv / 2
+        if x0 < 0.012 or y0 < 0.012 or x1 > W - 0.012 or y1 > H - 0.012:
+            return False
+        if x1 > 0.55 * W and y0 < 0.22 * H:                  # title block
+            return False
+        return all(x1 + gap < b[0] or x0 - gap > b[2] or y1 + gap < b[1] or y0 - gap > b[3] for b in boxes)
+    o = parent.GetOutline() if parent is not None else (W / 2, H / 2, W / 2, H / 2)
+    pcx, pcy = (o[0] + o[2]) / 2, (o[1] + o[3]) / 2
+    step = 0.005
+    xs = [i * step for i in range(int(W / step) + 1)]
+    ys = [i * step for i in range(int(H / step) + 1)]
+    if aligned == "both":
+        cands = [(x, pcy) for x in xs] + [(pcx, y) for y in ys]
+    elif aligned == "column":
+        cands = [(pcx, y) for y in ys]
+    else:
+        cands = [(x, y) for x in xs for y in ys]
+    cands.sort(key=lambda p: (p[0] - pcx) ** 2 + (p[1] - pcy) ** 2)
+    for cx, cy in cands:
+        if free(cx, cy):
+            return cx, cy
+    raise RuntimeError("no free place on the sheet for the view" + (" in line with its parent" if aligned else "")
+                       + ": pass --at X,Y (mm), a smaller --scale, or a smaller sheet scale (sheet --scale)")
+
+
+def _to_view_sketch(sw, parent, pts):
+    """Sheet points (m) -> the parent view's sketch space (as drawings._section does)."""
+    import pythoncom
+    from win32com.client import VARIANT
+    mu = T(sw.GetMathUtility(), "IMathUtility")
+    tr = T(T(parent.GetSketch(), "ISketch").ModelToSketchTransform, "IMathTransform")
+    out = []
+    for x, y in pts:
+        p = T(mu.CreatePoint(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, [x, y, 0.0])), "IMathPoint")
+        out.append(T(p.MultiplyTransform(tr), "IMathPoint").ArrayData)
+    return out
+
+
+def add_view(w, args):
+    """Add a view to the current sheet: projected (from --of, direction by position), section (A-A, horizontal cut
+    through the middle of --of), detail (circle --radius mm on the sheet around --center, default the middle of
+    --of, 2x its scale), or model (a named orientation of the model, *Isometric by default). Placed at --at X,Y (mm
+    on the sheet) or in the first free place next to the parent view."""
+    import math
+    import drawings
+    doc, rest = w.target(args)
+    need(doc, "drawing", "add_view")
+    pos, opt, _fl = parse(rest, options=("--of", "--at", "--orientation", "--model", "--scale", "--radius",
+                                         "--center", "--label"))
+    kind = (pos[0] if pos else "projected").lower()
+    if kind not in ("projected", "section", "detail", "model"):
+        raise ValueError("view kind: projected, section, detail or model")
+    drw = T(doc, "IDrawingDoc")
+    views = drawings.views_of(drw)
+    names = [v.GetName2() for v in views]
+    if "--of" in opt:
+        parent = next((v for v in views if v.GetName2() == opt["--of"]), None)
+        if parent is None:
+            raise KeyError(f"no view {opt['--of']!r} on the current sheet; views: {names}")
+    else:
+        parent = views[0] if views else None
+    if parent is None and kind != "model":
+        raise RuntimeError(f"a {kind} view needs a view to start from (--of); the sheet has none")
+    o = parent.GetOutline() if parent is not None else (0, 0, 0.1, 0.1)
+    pw, ph = o[2] - o[0], o[3] - o[1]
+    cx, cy = (o[0] + o[2]) / 2, (o[1] + o[3]) / 2
+    if "--center" in opt:
+        cx, cy = (float(v) / MM for v in opt["--center"].split(","))
+    radius = float(opt.get("--radius", 0)) / MM or min(pw, ph) / 4
+    size = {"detail": (4 * radius + 0.01, 4 * radius + 0.01), "model": (max(pw, ph) * 1.1, max(pw, ph) * 1.1)}.get(
+        kind, (pw, ph))
+    if "--at" in opt:
+        x, y = (float(v) / MM for v in opt["--at"].split(","))
+    else:
+        if "--scale" in opt and parent is not None:     # the view's own scale changes its size on the sheet
+            a_, _, b_ = opt["--scale"].partition(":")
+            pa, pb = parent.ScaleRatio
+            f_ = (float(a_) / float(b_ or 1)) / (pa / pb)
+            size = (size[0] * f_, size[1] * f_)
+        x, y = _free_spot(drw, parent, *size, aligned={"projected": "both", "section": "column"}.get(kind))
+    with shown(w, doc):
+        doc.ClearSelection2(True)
+        if kind == "projected":
+            doc.Extension.SelectByID2(parent.GetName2(), "DRAWINGVIEW", 0, 0, 0, False, 0, None, 0)
+            v = drw.CreateUnfoldedViewAt3(x, y, 0, False)
+        elif kind == "model":
+            model = opt.get("--model") or (T(parent.ReferencedDocument, "IModelDoc2").GetPathName()
+                                           if parent is not None and parent.ReferencedDocument is not None else None)
+            if not model:
+                raise ValueError("a model view needs --model PATH (or --of a view of the model)")
+            v = drw.CreateDrawViewFromModelView3(os.path.abspath(model), opt.get("--orientation", "*Isometric"),
+                                                 x, y, 0)
+        elif kind == "section":
+            used = {n.replace("Section View ", "").replace("Detail View ", "").split("-")[0].strip()
+                    for n in names}
+            label = opt.get("--label") or next(ch for ch in "ABCDEFGHJKLMNPRSTUVWXYZ" if ch not in used)
+            v = drawings._section(w.sw, doc, drw, parent, cx, cy, pw, x, y, label)
+        else:
+            drw.ActivateView(parent.GetName2())
+            c0, c1 = _to_view_sketch(w.sw, parent, [(cx, cy), (cx + radius, cy)])
+            rs = math.dist(c0[:2], c1[:2])
+            doc.ClearSelection2(True)
+            circ = doc.SketchManager.CreateCircleByRadius(c0[0], c0[1], 0, rs)
+            if circ is None:
+                raise RuntimeError("detail circle not drawn")
+            doc.ClearSelection2(True)
+            T(circ, "ISketchSegment").Select4(False, None)
+            a, b = parent.ScaleRatio
+            v = drw.CreateDetailViewAt4(x, y, 0, k("swDetViewSTANDARD", 0), 2 * a, b, opt.get("--label", ""),
+                                        k("swDetCircleCIRCLE", 1), True, False, False, 5)
+        doc.ClearSelection2(True)
+        if v is None:
+            raise RuntimeError(f"SolidWorks did not create the {kind} view at ({x * MM:.0f}, {y * MM:.0f}) mm")
+        v = T(v, "IView")
+        if "--scale" in opt:
+            import pythoncom
+            from win32com.client import VARIANT
+            a, _, b = opt["--scale"].partition(":")
+            v.UseSheetScale = False
+            v.ScaleRatio = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, [float(a), float(b or 1)])
+            if abs(v.ScaleDecimal - float(a) / float(b or 1)) > 1e-9:
+                v.ScaleDecimal = float(a) / float(b or 1)
+        doc.EditRebuild3()
+    a, b = v.ScaleRatio
+    ol = v.GetOutline()
+    W, H = _sheet_size(drw)
+    return {"doc": doc.GetTitle(), "view": v.GetName2(), "kind": kind, "of": parent.GetName2() if parent else None,
+            "scale": f"{a:g}:{b:g}", "center_mm": [round((ol[0] + ol[2]) / 2 * MM), round((ol[1] + ol[3]) / 2 * MM)],
+            "size_mm": [round((ol[2] - ol[0]) * MM), round((ol[3] - ol[1]) * MM)],
+            "on_sheet": ol[0] >= 0 and ol[1] >= 0 and ol[2] <= W and ol[3] <= H,
+            "overlaps": [x_.GetName2() for x_ in drawings.views_of(drw) if x_.GetName2() != v.GetName2() and not (
+                ol[2] <= x_.GetOutline()[0] or ol[0] >= x_.GetOutline()[2] or ol[3] <= x_.GetOutline()[1]
+                or ol[1] >= x_.GetOutline()[3])],
+            "views": [x_.GetName2() for x_ in drawings.views_of(drw)], "saved": False}
+
+
+def dimension_view(w, args):
+    """Import the model's dimensions into one view (--view) or all views, remove repeats, auto-arrange each view and
+    move diameter / radius texts clear of the view (drawings._dedupe / _tidy_radial). Answers with the dimensions
+    per view before / after and the dangling ones."""
+    import drawings
+    doc, rest = w.target(args)
+    need(doc, "drawing", "dimension_view")
+    _pos, opt, fl = parse(rest, flags=("--no-tidy",), options=("--view",))
+    drw = T(doc, "IDrawingDoc")
+    views = drawings.views_of(drw)
+    if "--view" in opt:
+        views = [v for v in views if v.GetName2() == opt["--view"]]
+        if not views:
+            raise KeyError(f"no view {opt['--view']!r} on the current sheet")
+    before = {v.GetName2(): len(drawings.dims_of(v)) for v in drawings.views_of(drw)}
+    types = k("swInsertDimensions", 8) | k("swInsertDimensionsMarkedForDrawing", 32768) | \
+        k("swInsertHoleWizardProfileDimensions", 65536) | k("swInsertHoleWizardLocationDimensions", 131072)
+    removed = 0
+    with shown(w, doc):
+        for _ in range(2):                    # the import is not reliable on the first call (drawings.make_drawing)
+            doc.ForceRebuild3(False)
+            doc.ClearSelection2(True)
+            if "--view" in opt:
+                doc.Extension.SelectByID2(views[0].GetName2(), "DRAWINGVIEW", 0, 0, 0, False, 0, None, 0)
+            drw.InsertModelAnnotations3(k("swImportModelItemsFromEntireModel", 0), types, "--view" not in opt, False,
+                                        False, True)
+            doc.ClearSelection2(True)
+            removed += drawings._dedupe(doc, drw)
+            if sum(len(drawings.dims_of(v)) for v in views) > sum(before[v.GetName2()] for v in views):
+                break
+        if "--no-tidy" not in fl:
+            for v in views:
+                dds = v.GetDisplayDimensions() or ()
+                if len(dds) >= 2:
+                    drw.ActivateView(v.GetName2())
+                    doc.ClearSelection2(True)
+                    if sum(drawings._pick(doc, T(T(dd, "IDisplayDimension").GetAnnotation(), "IAnnotation"))
+                           for dd in dds) >= 2:
+                        try:
+                            doc.Extension.AlignDimensions(k("swAlignDimensionType_AutoArrange", 0), 0.006)
+                        except Exception:
+                            pass
+                drawings._tidy_radial(v)
+            doc.ClearSelection2(True)
+        doc.EditRebuild3()
+    W, H = _sheet_size(drw)
+    rows = []
+    for v in drawings.views_of(drw):
+        d = drawings.dims_of(v)
+        rows.append({"view": v.GetName2(), "before": before.get(v.GetName2(), 0), "after": len(d),
+                     "dangling": sum(1 for x in d if x[1]),
+                     "off_sheet": sum(1 for x in d if not (0 <= x[2][0] <= W and 0 <= x[2][1] <= H))})
+    return {"doc": doc.GetTitle(), "views": rows, "added": sum(r["after"] - r["before"] for r in rows),
+            "repeats_removed": removed, "dangling": sum(r["dangling"] for r in rows),
+            "off_sheet": sum(r["off_sheet"] for r in rows), "saved": False}
+
+
+# the revision table is a Pro feature (PLANS.md, advanced drawings): pro/drawings/revision.py
+
+
+# ---------------------------------------------------------------- hole
+CLEARANCE = {"M2": 2.4, "M2.5": 2.9, "M3": 3.4, "M4": 4.5, "M5": 5.5, "M6": 6.6, "M8": 9.0, "M10": 11.0, "M12": 13.5,
+             "M14": 15.5, "M16": 17.5, "M20": 22.0, "M24": 26.0}             # ISO 273 normal
+TAP_DRILL = {"M2": 1.6, "M2.5": 2.05, "M3": 2.5, "M4": 3.3, "M5": 4.2, "M6": 5.0, "M8": 6.8, "M10": 8.5, "M12": 10.2,
+             "M14": 12.0, "M16": 14.0, "M20": 17.5, "M24": 21.0}
+
+
+def hole(w, args):
+    """Hole Wizard holes (ISO clearance / tapped / drilled) on a face, at one or more points on it (mm, part
+    coordinates; the first point picks the face). Through all, or --depth (driven by a new global with --var)."""
+    doc, rest = w.target(args)
+    need(doc, "part", "hole")
+    pos, opt, _fl = parse(rest, options=("--at", "--type", "--depth", "--diameter", "--name", "--var"))
+    with shown(w, doc):
+        return _hole(w, doc, pos, opt)
+
+
+def _hole(w, doc, pos, opt):
+    import math
+    size = pos[0].upper().replace(" ", "")
+    kind = opt.get("--type", "clearance")
+    pts = [[float(v) / MM for v in p.split(",")] for p in opt["--at"].split(";") if p.strip()]
+    if not pts or any(len(p) != 3 for p in pts):
+        raise ValueError("--at X,Y,Z[;X,Y,Z...] in mm")
+    table = {"clearance": CLEARANCE, "tap": TAP_DRILL, "drill": {}}[kind]
+    if "--diameter" in opt:
+        dia = float(opt["--diameter"])
+    elif size in table:
+        dia = table[size]
+    else:
+        try:
+            dia = float(size.lstrip("ØD"))
+        except ValueError:
+            raise ValueError(f"unknown size {size} for a {kind} hole: pass --diameter MM") from None
+    gen, fast = {"clearance": (k("swWzdHole", 0), k("swStandardISOScrewClearances", 144)),
+                 "drill": (k("swWzdHole", 0), k("swStandardISODrillSizes", 143)),
+                 "tap": (k("swWzdTap", 2), k("swStandardISOTappedHole", 147))}[kind]
+    depth = float(opt["--depth"]) if "--depth" in opt else None
+    vol0 = (mass_props(doc) or {}).get("volume_mm3")
+    doc.ClearSelection2(True)
+    if not doc.Extension.SelectByID2("", "FACE", pts[0][0], pts[0][1], pts[0][2], False, 0, None, 0):
+        raise RuntimeError(f"no face at {[round(v * MM, 3) for v in pts[0]]} mm")
+    end = k("swEndCondBlind", 0) if depth else k("swEndCondThroughAll", 1)
+    if kind == "tap":   # live 2026-12-09 (2025): Value1 = thread depth, Value3 = near countersink angle, Value6 =
+        # drill angle; zeros there gave a 50.8 mm thread and a rebuild error
+        major = float(size.lstrip("M")) if size.startswith("M") else dia
+        thread = 0.8 * depth if depth else 2 * major
+        vals = [thread / MM, 0, math.radians(90), 0, 0, math.radians(118)] + [0] * 6
+    else:
+        vals = [math.radians(118)] + [0] * 11
+    f = doc.FeatureManager.HoleWizard5(gen, k("swStandardISO", 8), fast, size if kind != "drill" else f"{dia:g}", end,
+                                       dia / MM, (depth or 10) / MM, 0, *vals, "", False, True, True, True, True, False)
+    doc.ClearSelection2(True)
+    if f is None:
+        raise RuntimeError(f"Hole Wizard returned nothing ({kind} {size}, diameter {dia} mm)")
+    f = T(f, "IFeature")
+    existing = {x["name"] for x in w.features(doc, 100000)}
+    name = opt.get("--name") or next(f"HOLE{i}" for i in range(1, 999) if f"HOLE{i}" not in existing)
+    f.Name = name
+    pos_sk, sub = None, f.GetFirstSubFeature()
+    while sub is not None:
+        sub = T(sub, "IFeature")
+        if sub.GetTypeName2() in ("ProfileFeature", "3DProfileFeature"):
+            sk = T(sub.GetSpecificFeature2(), "ISketch")
+            if (sk.GetSketchPoints2() or ()) and not (sk.GetSketchSegments() or ()):
+                pos_sk = sub
+                break
+        sub = sub.GetNextSubFeature()
+    r = {"feature": name, "type": kind, "size": size, "diameter_mm": dia, "depth_mm": depth or "through all"}
+    if pos_sk is not None:
+        pos_sk.Name = f"SK_{name}_POS"
+        if len(pts) > 1:
+            import pythoncom
+            from win32com.client import VARIANT
+            doc.ClearSelection2(True)
+            pos_sk.Select2(False, 0)
+            doc.EditSketch()
+            sk = T(doc.SketchManager.ActiveSketch, "ISketch")
+            mu = T(w.sw.GetMathUtility(), "IMathUtility")
+            tr = T(sk.ModelToSketchTransform, "IMathTransform")
+            doc.SketchManager.AddToDB = True
+            for p in pts[1:]:
+                mp = T(mu.CreatePoint(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, p)), "IMathPoint")
+                q = T(mp.MultiplyTransform(tr), "IMathPoint").ArrayData
+                doc.SketchManager.CreatePoint(q[0], q[1], 0)
+            doc.SketchManager.AddToDB = False
+            doc.ClearSelection2(True)
+            doc.SketchManager.InsertSketch(True)
+        r["holes"] = len(T(pos_sk.GetSpecificFeature2(), "ISketch").GetSketchPoints2() or ())
+    if depth and opt.get("--var"):
+        try:
+            got = _link_globals(doc, f, [(opt["--var"], depth, depth / MM)])
+            r["global"] = opt["--var"] if got else None
+            if not got:
+                r["global_error"] = "the depth dimension was not found on the hole"
+        except Exception as e:
+            r["global_error"] = f"{type(e).__name__}: {e}"[:200]
+    doc.ForceRebuild3(False)
+    vol1 = (mass_props(doc) or {}).get("volume_mm3")
+    r.update(points_mm=[[round(v * MM, 3) for v in p] for p in pts],
+             volume_removed_mm3=round(vol0 - vol1, 3) if vol0 is not None and vol1 is not None else None,
+             rebuild_errors=w.errors(doc), saved=False)
+    return r

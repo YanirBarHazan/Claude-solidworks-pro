@@ -206,7 +206,7 @@ def pdf_preview(pdf_path, png_path, dpi=110):
     return png_path
 
 
-def _section(sw, doc, drw, parent, cx, cy, width, px, py):
+def _section(sw, doc, drw, parent, cx, cy, width, px, py, label="A"):
     """Full section A-A: a horizontal cut line through (cx, cy) across the parent view, drawn in the view's own sketch
     space (sheet coordinates put the line outside the part on 2019 -> a section without hatching), view at (px, py)."""
     import pythoncom
@@ -224,7 +224,7 @@ def _section(sw, doc, drw, parent, cx, cy, width, px, py):
         return None
     doc.ClearSelection2(True)
     T(line, "ISketchSegment").Select4(False, None)
-    v = drw.CreateSectionViewAt5(px, py, 0, "A", 0, None, 0)
+    v = drw.CreateSectionViewAt5(px, py, 0, label, 0, None, 0)
     doc.ClearSelection2(True)
     return T(v, "IView") if v is not None else None
 

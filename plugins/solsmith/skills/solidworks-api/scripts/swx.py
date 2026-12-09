@@ -32,6 +32,12 @@
     python swx.py bom [--view V] [--balloons]   insert / check the BOM of an assembly drawing
     python swx.py chamfer D [--edges selected|x|y|z] [--angle 45] [--name N] [--var V]   chamfer, distance driven by a new global
     python swx.py undo [N]   undo the last N operations (only when the user chose it)
+    python swx.py pattern_components PART-1[,PART-2] --axis x|y|z|AXIS --count N --spacing MM [--circular] [--axis2 A --count2 N --spacing2 MM] [--var P] | --modify PAT --count N   component pattern, globals
+    python swx.py mirror_components PART-1[,PART-2] --plane PLANE   mirror components about a plane
+    python swx.py sweep GLOBAL --from A --to B [--steps 5] [--a E1 --b E2] [--keep]   interference / errors per value
+    python swx.py add_view projected|section|detail|model [--of VIEW] [--at X,Y] [--orientation *Isometric] [--scale 2:1]
+    python swx.py dimension_view [--view VIEW] [--no-tidy]   model dimensions into views, tidied
+    python swx.py hole M6 --at X,Y,Z[;X,Y,Z] [--type clearance|tap|drill] [--depth MM --var V]   Hole Wizard holes
     python swx.py status            what runs now, for how long, its last step (answers at once, also while busy)
     python swx.py cancel            stop the running script at its next step; the worker stays up
     python swx.py ping

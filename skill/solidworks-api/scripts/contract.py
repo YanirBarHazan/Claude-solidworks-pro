@@ -66,6 +66,8 @@ def check(cmd, args):
                     raise ContractError(f"{cmd}: missing {s['name']}")
                 continue
             v = rest.pop(0)
+            if s.get("choices") and v not in s["choices"]:
+                raise ContractError(f"{cmd}: {s['name']} must be one of {s['choices']}, not {v!r}")
             if s["kind"] == "number":
                 try:
                     float(v)

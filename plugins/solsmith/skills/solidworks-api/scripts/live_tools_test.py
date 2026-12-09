@@ -209,6 +209,48 @@ def main():
     r, s = call("open", copy, "--hidden")
     check("open --hidden", r["ok"] and not r["result"]["visible"], r, s)
 
+    # ---- batch 3: patterns, mirror, sweep, views, dimensions, revision, holes
+    close_test_docs(folder, out)            # from the saved files again
+    r, s = call("hole", "M5", "--at", "35,-25,0;-35,-25,0", "--doc", base)
+    check("hole M5 clearance x2 (through all)", r["ok"] and r["result"].get("holes") == 2
+          and not r["result"]["rebuild_errors"] and r["result"]["volume_removed_mm3"] > 0, r, s)
+    r, s = call("hole", "M4", "--at", "35,25,0", "--type", "tap", "--depth", "8", "--var", "TAP_D", "--doc", base)
+    check("hole M4 tapped, depth driven by a global", r["ok"] and r["result"].get("global") == "TAP_D"
+          and not r["result"]["rebuild_errors"], r, s)
+    if comp_pin:
+        r, s = call("pattern_components", comp_pin, "--axis", "x", "--count", "3", "--spacing", "15", "--var", "PINS",
+                    *D)
+        res = r.get("result") or {}
+        check("pattern_components linear, globals", r["ok"] and len(res.get("instances", [])) == 2
+              and set(res.get("globals", {})) == {"PINS_N", "PINS_S"}, r, s)
+        if r["ok"]:
+            r, s = call("pattern_components", "--modify", res["pattern"], "--count", "4", *D)
+            check("pattern --modify refuses a globals-driven pattern", not r["ok"] and "set" in json.dumps(r["result"]),
+                  r, s)
+            r, s = call("set", "PINS_N=4", *D)
+            n = (swx.call("components", D).get("result") or {}).get("totals", {}).get("components")
+            check("set PINS_N=4 -> 4 pins", r["ok"] and n == 6, r, s, components=n)
+            r, s = call("sweep", "PINS_S", "--from", "10", "--to", "40", "--steps", "3", *D)
+            res = r.get("result") or {}
+            check("sweep (interference per step, value put back)", r["ok"] and len(res.get("steps", [])) == 3
+                  and res.get("was") == 15 and "worst" in res, r, s)
+        r, s = call("pattern_components", comp_pin, "--axis", "z", "--count", "4", "--circular", "--var", "RING", *D)
+        check("pattern_components circular", r["ok"] and len((r.get("result") or {}).get("instances", [])) == 3, r, s)
+        r, s = call("mirror_components", comp_pin, "--plane", "Right Plane", *D)
+        check("mirror_components", r["ok"] and len(r["result"]["instances"]) == 1, r, s)
+    bd = os.path.join(out, "BASE_drw")
+    r, s = call("make_drawing", base, "--out", bd, "--no-dims")
+    if check("make_drawing (part, no dimensions)", r["ok"], r, s):
+        dd = ["--doc", bd + ".SLDDRW"]
+        call("sheet", "--scale", "1:2", *dd)           # room for four more views on the A3 sheet
+        for kind, extra in (("projected", []), ("section", []), ("detail", ["--radius", "8"]), ("model", ["--orientation", "*Top",
+                                                                                      "--scale", "1:2"]),
+):
+            r, s = call("add_view", kind, *extra, *dd)
+            check(f"add_view {kind}", r["ok"] and r["result"]["on_sheet"] and not r["result"]["overlaps"], r, s)
+        r, s = call("dimension_view", *dd)
+        check("dimension_view (all views)", r["ok"] and r["result"]["added"] > 0 and not r["result"]["dangling"], r, s)
+
     r = close_test_docs(folder, out)
     print("closed the test copies without saving" if r.get("ok") else f"could not close the test copies: {r}")
     n_ok = sum(1 for x in RESULTS if x["ok"])

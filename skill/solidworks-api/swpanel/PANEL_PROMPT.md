@@ -158,6 +158,12 @@ calculation, a margin, a mass), never to show that a step happened.
     python "{SWX}" bom [--view V] [--balloons]   insert / check the BOM of an assembly drawing
     python "{SWX}" chamfer D [--edges selected|x|y|z] [--angle 45] [--name N] [--var V]   chamfer, distance driven by a new global
     python "{SWX}" undo [N]   undo the last N operations (only when the user chose it)
+    python "{SWX}" pattern_components PART-1[,PART-2] --axis x|y|z|AXIS --count N --spacing MM [--circular] [--axis2 A --count2 N --spacing2 MM] [--var P] | --modify PAT --count N   component pattern, globals
+    python "{SWX}" mirror_components PART-1[,PART-2] --plane PLANE   mirror components about a plane
+    python "{SWX}" sweep GLOBAL --from A --to B [--steps 5] [--a E1 --b E2] [--keep]   interference / errors per value
+    python "{SWX}" add_view projected|section|detail|model [--of VIEW] [--at X,Y] [--orientation *Isometric] [--scale 2:1]
+    python "{SWX}" dimension_view [--view VIEW] [--no-tidy]   model dimensions into views, tidied
+    python "{SWX}" hole M6 --at X,Y,Z[;X,Y,Z] [--type clearance|tap|drill] [--depth MM --var V]   Hole Wizard holes
     python "{SWX}" status                   what the worker is doing now (a long script: its last step) - at once
     python "{SWX}" cancel                   stop the running script at its next step; the worker stays up
 - Start with `card` once per document in this conversation (later: `card` again only to see what changed), and
@@ -172,6 +178,9 @@ calculation, a margin, a mass), never to show that a step happened.
   part = `insert_component` + `mate`; swap a part = `replace_component`; a drawing = `make_drawing`; BOM = `bom`; sheet scale = `sheet`;
   configurations = `configuration` / `component_config`; a chamfer = `chamfer`; open / close / save as = `open` /
   `close` / `save_as` (close --discard and undo only when the user chose it).
+  Repeat parts = `pattern_components`, a symmetric half = `mirror_components`, "does it hit anything when X
+  goes from A to B" = `sweep`; drawing views = `add_view`, dimensions = `dimension_view`; bolt holes =
+  `hole`. A revision table is Pro (pro/drawings/revision.py).
   A script only for what no command does.
 - Anything else: a short `run` script. Library and its docs: {SCRIPTS} (swcad.py = PartBuilder) and
   {SKILL}\SKILL.md / references\ - read only the part you need (Grep first).
