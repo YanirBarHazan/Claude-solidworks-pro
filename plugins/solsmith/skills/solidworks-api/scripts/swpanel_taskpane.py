@@ -796,6 +796,18 @@ class Bridge:
         os.makedirs(conv, exist_ok=True)
         a.work = work
         prompt = (a.task + f"\n\nYour folder for files: {work}\nLanguage: {self.lang}")
+        if a.manager:               # plans only: its workers build, its THEN agent assembles
+            prompt += ("\n\nYou are the MANAGER of this sub-assembly. Do not build anything and do not touch "
+                       "SolidWorks. Plan it: the parts, the interfaces between them (shared dimensions with full "
+                       "values, hole positions, mating faces) and how each part is accepted. Then end your reply with "
+                       f"one line per part (at most {agentsmod.MAX_CHILDREN}):\n"
+                       "[[AGENT part name | model: haiku]] the complete task: every value, the file to create "
+                       "in its own folder, what to measure\n"
+                       "(`after: other part` when a part needs another one first; `model: sonnet` only for a hard "
+                       "part) and then one line:\n"
+                       "[[THEN]] the complete assembly task: which parts, the mates, the file to create, what to "
+                       "check (interference, size)\n"
+                       "A worker sees only its own line. Keep the plan short: it is read by programs, not people.")
         if a.inputs:                # the agents it waits for: their reports and folders (open their parts there)
             prompt += "\n\nFinished before you (use their files, do not rebuild them):\n" + a.inputs
         if a.attempt > 1:           # a retry after a fault: go on from what the first attempt saved
