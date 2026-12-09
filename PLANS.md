@@ -6,6 +6,7 @@
 | Price | free | monthly or yearly subscription, 14-day free trial | quote |
 | Parametric parts, assemblies, verification, update in place | ✅ | ✅ | ✅ |
 | Drawings, BOM, PDF / DXF, engineering checks, 3D printing | ✅ | ✅ | ✅ |
+| Pre-release design check (one result card), BOM straight to Excel, calculations with formula and source | ✅ | ✅ | ✅ |
 | Claude tab inside SolidWorks, day log, Hebrew / English | ✅ | ✅ | ✅ |
 | **Sheet metal**: base + edge flanges, flat pattern, bend table / K-factor, DXF for cutting with bend lines | | ✅ | ✅ |
 | **DXF → flat parts**: build sheet-metal parts from a DXF | | ✅ | ✅ |

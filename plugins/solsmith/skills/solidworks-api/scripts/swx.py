@@ -8,6 +8,8 @@
     python swx.py snapshot [--doc PATH] [--out X.png] [--view iso|front|top|right]
     python swx.py run my_script.py [--background] [--timeout S]
     python swx.py asm_check [--interference] [--full] [--doc PATH]   how the assembly is held, mate errors
+    python swx.py release_check [--quick] [--props A,B] [--out DIR] [--lang he|en] [--doc PATH]   pre-release card
+    python swx.py bom [--out FILE.xlsx] [--props A,B] [--lang he|en] [--doc PATH]   BOM of an assembly to Excel
     python swx.py status            what runs now, for how long, its last step (answers at once, also while busy)
     python swx.py cancel            stop the running script at its next step; the worker stays up
     python swx.py ping
