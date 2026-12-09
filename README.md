@@ -34,6 +34,13 @@ A **skill for [Claude Code](https://claude.com/claude-code)** that turns Claude 
 - **Built for real, big assemblies.** Field-tested on a 770-component structure on SolidWorks 2019: a design change plus a full re-check in minutes, not hours ([measurements](skill/solidworks-api/references/assemblies.md)). Each call to SolidWorks takes 0.15 ms instead of ~15 ms, about 100x faster than plain scripting ([details](docs/changelog/2026-11-18-v2.2.md)).
 - **From idea to factory floor.** Production drawings with BOM and balloons, PDF / DXF, print-ready STL and sliced Bambu Studio projects.
 
+## Claude inside SolidWorks
+
+<p align="center">
+  <img src="assets/images/solidworks-panel.png" width="820" alt="The Claude tab docked in the SolidWorks Task Pane next to a parametric flange: plan, approve card, and a verified result">
+  <br><sub>The Claude tab in the Task Pane: describe, approve, and get a verified result. Hebrew or English. (Panel shown with a sample conversation.)</sub>
+</p>
+
 ## What it can do
 
 | | |
