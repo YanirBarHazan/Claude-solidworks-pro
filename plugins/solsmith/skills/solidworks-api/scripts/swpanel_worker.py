@@ -3,11 +3,12 @@ connection and the skill's modules loaded, so each command costs milliseconds in
 Started by swpanel_taskpane.py; commands come from swx.py over 127.0.0.1 (token in the panel folder).
 
 Commands: contracts/worker_commands.json (ping, card, info, set, fillet, save, snapshot, run, asm_check,
-status, cancel). The
+close, status, cancel). The
 dispatch below accepts only those; status and cancel are answered at once by a reader thread, also while a command
 runs (swctl.py: stop, timeout, progress); tests/test_contracts.py keeps this file, swx.py, the MCP server and the tab's prompt in step with it.
 """
 import contextlib
+import hmac
 import io
 import itertools
 import json
@@ -34,6 +35,7 @@ import sw_common as c  # noqa: E402
 import swcad  # noqa: E402
 import scriptcheck  # noqa: E402
 import swctl  # noqa: E402
+import swauto  # noqa: E402
 from sw_common import T  # noqa: E402
 
 MM = 1000.0
@@ -55,6 +57,10 @@ def r3(v, k=MM):
 class Worker:
     def __init__(self):
         self.sw = c.connect()
+        try:        # a worker killed by the tab's watchdog mid-command leaves SolidWorks in "command" mode
+            self.sw.CommandInProgress = False
+        except Exception:
+            pass
 
     def target(self, args):
         """--doc PATH: that document (opened hidden when it is not open, never made active); else the active one.
@@ -611,15 +617,28 @@ class Worker:
         """run SCRIPT [--background] [--timeout S]. The script can be stopped (swctl): at its next Python step
         it raises swctl.Cancelled; stopped() then closes what it left open and lists what it built."""
         background = "--background" in args
+        doc_path = None
+        if "--doc" in args[:-1]:                 # the document this job belongs to (the tab binds each request)
+            i = args.index("--doc")
+            doc_path, args = args[i + 1], args[:i] + args[i + 2:]
         path = Worker.script_path(args)          # --timeout S is read by execute() (run_timeout)
-        ns = {"__name__": "__main__", "__file__": path, "sw": self.sw, "c": c, "swcad": swcad,
-              "PartBuilder": swcad.PartBuilder, "T": T, "step": swctl.step}
-        try:
-            ns["doc"] = self.active()
-        except RuntimeError:
-            ns["doc"] = None
+        path = os.path.abspath(path) if path else ""
+        if not (path.lower().endswith(".py") and os.path.isfile(path)):   # only a Python file on disk, nothing else
+            raise ValueError(f"run: not a .py file: {path}")
         with open(path, encoding="utf-8-sig") as f:          # -sig: a file saved with a BOM still runs
             source = f.read()
+        try:
+            doc = self.target(["--doc", doc_path])[0] if doc_path else self.active()
+        except RuntimeError:
+            doc = None
+        # objects that cannot fall into the early / late binding traps (swauto.py); `# swauto: off` = raw objects
+        if swauto.enabled(source) and getattr(c, "swmod", None) is not None:
+            sw, doc = swauto.Auto(self.sw, "ISldWorks"), (swauto.Auto(doc, "IModelDoc2") if doc is not None else None)
+            tt = lambda obj, iface, mod=None: swauto.Auto(obj, iface, mod) if obj is not None else None  # noqa: E731
+        else:
+            sw, tt = self.sw, T
+        ns = {"__name__": "__main__", "__file__": path, "sw": sw, "doc": doc, "c": c, "swcad": swcad,
+              "PartBuilder": swcad.PartBuilder, "T": tt, "step": swctl.step}
         scriptcheck.precheck(source, path)       # typos in library calls / syntax: refused before SolidWorks moves
         code = compile(source, path, "exec")
         self._before = self.mark()
@@ -634,12 +653,38 @@ class Worker:
             c.BACKGROUND = old_bg
         return None
 
+    def close(self, args):
+        """close --under DIR | --doc PATH: close background documents (hidden, saved) - a finished agent's parts,
+        so hidden documents do not pile up in the user's SolidWorks. Never a document with a window (the user's) and
+        never one with unsaved changes: those are listed, left open. Drawings and assemblies first, then parts."""
+        under = args[args.index("--under") + 1] if "--under" in args[:-1] else None
+        path = args[args.index("--doc") + 1] if "--doc" in args[:-1] else None
+        if not under and not path:
+            raise ValueError("close: give --under DIR or --doc PATH")
+        under = os.path.normcase(os.path.abspath(under)).rstrip("\\/") + os.sep if under else None
+        path = os.path.normcase(os.path.abspath(path)) if path else None
+        rep = {"closed": [], "kept_unsaved": [], "kept_visible": []}
+        for kinds in ((3, 2), (1,)):         # an assembly holds its parts: close it first, then walk again
+            for d in self.open_docs():
+                p = os.path.normcase(d.GetPathName() or "")
+                if not p or not ((under and p.startswith(under)) or p == path) or d.GetType() not in kinds:
+                    continue
+                if d.Visible:
+                    rep["kept_visible"].append(d.GetTitle())
+                elif d.GetSaveFlag():
+                    rep["kept_unsaved"].append(d.GetTitle())
+                else:
+                    title = d.GetTitle()          # read before closing: a closed document's object is gone
+                    self.sw.CloseDoc(title)
+                    rep["closed"].append(title)
+        return rep
+
     @staticmethod
     def script_path(args):
         """The script of `run [--background] [--timeout S] SCRIPT` (options in any order)."""
         i = 0
         while i < len(args):
-            if args[i] == "--timeout":
+            if args[i] in ("--timeout", "--doc"):
                 i += 2
             elif args[i].startswith("--"):
                 i += 1
@@ -736,6 +781,9 @@ class Worker:
             rep["cleanup_error"] = f"{type(e).__name__}: {e}"[:300]
         return rep
 
+MAX_REQUEST = 1 << 20      # a request is a command and a few arguments: more is not a client of ours
+
+
 def _read_line(conn):
     data = b""
     while not data.endswith(b"\n"):
@@ -743,6 +791,8 @@ def _read_line(conn):
         if not chunk:
             break
         data += chunk
+        if len(data) > MAX_REQUEST:
+            raise ValueError("request too large")
     return data
 
 
@@ -770,9 +820,9 @@ def reader(conn, token, jobs):
     thread; then watch the connection: when the caller goes away (its process was stopped or timed out) the
     command is cancelled if it is still running, dropped if it is still waiting."""
     try:
-        conn.settimeout(30)
+        conn.settimeout(10)              # a client that connects and sends nothing must not hold a thread
         req = json.loads(_read_line(conn).decode("utf-8"))
-        if req.get("token") != token:
+        if not hmac.compare_digest(str(req.get("token", "")).encode(), token.encode()):
             raise PermissionError("bad token")
         cmd, args = req["cmd"], req.get("args", [])
         contract.check(cmd, args)        # only the contract's commands: never an arbitrary method
@@ -886,7 +936,10 @@ def serve(worker=None):
             threading.Thread(target=reader, args=(conn, token, jobs), daemon=True).start()
     threading.Thread(target=accept, daemon=True).start()
 
-    with open(os.path.join(PANEL, "worker.json.tmp"), "w") as f:
+    tmp = os.path.join(PANEL, "worker.json.tmp")
+    # owner-only where the OS honours it (on Windows the profile folder's ACL already keeps other users out)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
         json.dump({"port": srv.getsockname()[1], "token": token, "pid": os.getpid()}, f)
     os.replace(os.path.join(PANEL, "worker.json.tmp"), os.path.join(PANEL, "worker.json"))
     while True:                          # one command at a time; COM stays on this thread

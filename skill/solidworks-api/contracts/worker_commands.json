@@ -1,6 +1,6 @@
 {
   "contract": "worker_commands",
-  "version": 4,
+  "version": 5,
   "about": "The commands of the warm SolidWorks worker (scripts/swpanel_worker.py). One source of truth for the worker's dispatch, the swx.py client, the MCP server (mcp/server.py) and the tab's prompt; tests/test_contracts.py fails when any of them drifts from this file. Units: mm, mm2, mm3. Commands marked control: true are answered at once by the worker's control thread, also while another command runs.",
   "commands": {
     "ping": {
@@ -115,7 +115,7 @@
       "result": "{doc, saved, path, result}"
     },
     "run": {
-      "summary": "Run a Python script in the warm worker. Names ready in the script: sw, doc, c (sw_common), swcad, PartBuilder, T, and step(text, i, n) to report progress between steps. It can be stopped (cancel, a timeout, or the caller going away): the script stops at its next step, an open sketch is closed and the worker stays up.",
+      "summary": "Run a Python script in the warm worker. Names ready in the script: sw, doc (smart objects, swauto.py: no T() needed), c (sw_common), swcad, PartBuilder, T, and step(text, i, n) to report progress between steps. It can be stopped (cancel, a timeout, or the caller going away): the script stops at its next step, an open sketch is closed and the worker stays up.",
       "changes_model": true,
       "args": [
         {
@@ -134,6 +134,11 @@
           "kind": "option",
           "help": "seconds; the script is stopped after this long (default 600, 0 = none)",
           "number": true
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "the document the script's `doc` is: by full path, never made active (the tab binds each request to the document that was active when it was sent)"
         }
       ],
       "result": "what the script printed",
@@ -275,6 +280,23 @@
       "control": true,
       "args": [],
       "result": "{cancelled, reason, running}"
+    },
+    "close": {
+      "summary": "Close background documents: the hidden, saved ones under a folder (a finished agent's parts) or one by path. Never a document with a window and never one with unsaved changes: those are listed and left open.",
+      "changes_model": false,
+      "args": [
+        {
+          "name": "--under",
+          "kind": "option",
+          "help": "every hidden document whose file is under this folder"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "one document by full path"
+        }
+      ],
+      "result": "{closed[], kept_unsaved[], kept_visible[]}"
     }
   }
 }

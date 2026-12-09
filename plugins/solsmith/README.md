@@ -35,11 +35,11 @@ Systèmes or by Anthropic. SOLIDWORKS is a registered trademark of Dassault Syst
 In Claude Code:
 
 ```
-/plugin install solsmith --marketplace YanirBarHazan/Claude-solidworks-pro
+/plugin install solsmith --marketplace YanirBarHazan/solsmith
 ```
 
 In the Claude desktop app: **Customize > Plugins > Add > Add marketplace**, enter
-`YanirBarHazan/Claude-solidworks-pro`, then add SolSmith. Then run `/solsmith:setup`.
+`YanirBarHazan/solsmith`, then add SolSmith. Then run `/solsmith:setup`.
 
 ## Use it
 

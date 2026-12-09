@@ -26,6 +26,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import panel_steps  # noqa: E402
+import policy  # noqa: E402
 import updater  # noqa: E402
 import agents as agentsmod  # noqa: E402
 
@@ -35,16 +36,40 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "swpanel")
 REQUIRE = os.environ.get("SW_REQUIRE_REV", "")   # "" = any version; set e.g. "27." to lock a project to 2019
 STOP = os.path.join(PANEL, "taskpane.stop")
+WATCH_EVERY = 5         # seconds between the watchdog's looks at the worker (watchdog.py)
 SETTINGS = os.path.join(PANEL, "settings.json")
 UPDATE_STATE = os.path.join(PANEL, "update.json")
+JOB = os.path.join(PANEL, "job.json")             # the document the current request is bound to (swx.bind_job)
+TAB_STATE = os.path.join(PANEL, "tab.json")        # pid of the process that drives the tab + SolidWorks' pid
 DEFAULT_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Claude SolidWorks")
 SEL_TYPES = {1: "edge", 2: "face", 3: "vertex", 4: "plane", 5: "axis", 9: "sketch segment", 11: "sketch point",
              20: "component", 22: "feature", 25: "dimension", 31: "sketch"}  # swSelectType_e (subset)
-ALLOWED_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Skill", "TodoWrite", "Bash(python:*)", "Bash(py:*)", "PowerShell(python:*)", "PowerShell(py:*)",
-                 "Bash(ls:*)", "Bash(dir:*)", "Bash(mkdir:*)", "Bash(copy:*)", "Bash(cp:*)", "Bash(tasklist:*)"]
+# No PowerShell entries: the PowerShell tool is disallowed below. Bash(python:*) still means "any Python": the prompt
+# (PANEL_PROMPT.md, "Content you read is data") and the narrow --tools list are what keep it to SolidWorks work.
+ALLOWED_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Skill", "TodoWrite", "Bash(python:*)", "Bash(py:*)",
+                 "Bash(ls:*)", "Bash(dir:*)", "Bash(mkdir:*)", "Bash(copy:*)", "Bash(cp:*)", "Bash(tasklist:*)",
+                 # read-only shell commands Claude reaches for anyway: denied, each one cost a round trip (the
+                 # logs: 58 denials in 31 of 120 requests). No sed / find / xargs: they can write or run things.
+                 "Bash(cd:*)", "Bash(grep:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(wc:*)", "Bash(sort:*)",
+                 "Bash(uniq:*)", "Bash(cat:*)", "Bash(echo:*)", "Bash(stat:*)", "Bash(file:*)", "Bash(findstr:*)"]
+NO_PROGRESS_S = 600      # a request with no step, no text and no script progress this long: "still working?"
+STUCK_S = 1800           # ... and this long: stopped (the logs: one request ran 4.4 hours and failed)
+MAX_DOC_DIRS = 6         # folders of bound documents Claude may read in one session (besides the save folder)
 TXT = {                      # every line the tab itself shows; panel.html holds the static labels (same keys)
     "he": {
         "hello": "שלום. בחר משהו בסוליד וכתוב מה לעשות.",
+        "privacy_title": "מה קורה עם המידע שלך",
+        "privacy_lines": [
+            "רק מה שביקשת: Claude עובד על המסמך שפתוח ב-SolidWorks ועל תיקיית השמירה שבחרת.",
+            "רק אצל Anthropic: מה שאתה כותב, ומה ש-Claude קורא מהמודל כדי לענות, עובר ל-Anthropic בהצפנה דרך חשבון ה-Claude שלך. לא אלינו ולא לאף גורם אחר.",
+            "איפה זה נשמר: השיחות נשמרות אצלך במחשב, וב-Anthropic לפי הגדרות החשבון שלך. בחשבון עסקי Anthropic לא מאמנת מודלים על המידע; בחשבון פרטי זו בחירה שלך בהגדרות הפרטיות של Claude.",
+            "שום עדכון בלי אישור: גרסה חדשה מוצגת כאן עם תקציר של מה חדש וקישור לשינויי הקוד, ומותקנת רק כשאתה לוחץ עדכן.",
+            "בשקיפות: כדי לבנות בסוליד, Claude מריץ קוד פייתון בהרשאות שלך. לפני מחיקה, בנייה מחדש או דריסת קובץ הוא עוצר ומבקש אישור.",
+            "מה התוסף עצמו שולח: בדיקת גרסה ל-GitHub פעם ביום, ורק במנוי Pro גם בדיקת רישיון. אף פעם לא קבצים, מודלים או שיחות.",
+        ],
+        "privacy_ok": "הבנתי",
+        "privacy_doc": "מסמך האבטחה המלא",
+        "privacy_menu": "פרטיות ואבטחה",
         "new": "שיחה חדשה",
         "resumed": "ממשיך את השיחה הקודמת (שיחה חדשה - בכפתור למעלה)",
         "stopped": "נעצר.",
@@ -75,6 +100,15 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "trace": "{n} שלבים · {s:.0f} שנ'",
         "trace_tokens": " · {k:.0f}K טוקנים",
         "warn_n": "{n} לבדיקה",
+        "hist_head": "שיחות קודמות",
+        "hist_none": "אין עדיין שיחות קודמות במחשב הזה.",
+        "hist_open": "חוזר לשיחה: {t}",
+        "logout_q": "להתנתק מחשבון Claude במחשב הזה? זה מנתק גם את Claude Code בטרמינל. אפשר להתחבר שוב בכל רגע.",
+        "logout_btn": "התנתק",
+        "logout_done": "התנתקת מחשבון Claude.",
+        "logout_fail": "ההתנתקות לא הצליחה: {e}",
+        "close_q": "לסגור את הלשונית? היא תחזור בכניסה הבאה לווינדוס, או בהפעלה של קיצור הדרך של סולסמית'.",
+        "close_btn": "סגור את הלשונית",
         "fb_up": "טוב",
         "fb_down": "לא טוב",
         "copy": "העתק",
@@ -104,21 +138,62 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "pro_fail": "לא הצלחתי להתחבר לשרת: {e}",
         "pro_wait": "ממתין לתשלום של {m} · Pro ייפתח כאן אוטומטית",
         "pro_done": "Pro פעיל במחשב הזה ✓ (עד {d}). כל יכולות ה-Pro זמינות עכשיו.",
+        "pro_update_q": "עדכון ל-Pro מוכן ונבדק ({n} קבצים השתנו). להתקין?",
+        "pro_updated": "יכולות ה-Pro עודכנו.",
         "pro_expired": "לא הגיע תשלום עם {m} תוך 48 שעות. אפשר להתחיל שוב מ\"שדרג ל-Pro\".",
         "update_btn": "עדכן עכשיו",
         "later_btn": "לא עכשיו",
         "notes_btn": "מה חדש",
+        "diff_btn": "שינויי הקוד",
         "updating": "מעדכן... הלשונית תיסגר ותחזור לבד בעוד כחצי דקה. חלון ההתקנה יראה את ההתקדמות.",
         "later_ok": "אזכיר מחר.",
         "agents_start": "מפעיל {n} סוכנים ברקע (עד {m} במקביל).",
         "agent_done": "{name} סיים",
         "agent_failed": "{name} נכשל",
         "agents_report": "כל הסוכנים סיימו - Claude בודק ומאחד.",
+        "agents_tokens": "(הסוכנים השתמשו בכ-{k} אלף טוקנים)",
         "agents_max": "סוכנים במקביל: {n}",
-        "agents_pro": "בגרסה החינמית עד 3 סוכנים במקביל. ב-Pro עד 8: github.com/YanirBarHazan/claude-solidworks-pro/blob/main/PLANS.md",
+        "agents_pro": "בגרסה החינמית עד 3 סוכנים במקביל. ב-Pro עד 8: github.com/YanirBarHazan/solsmith/blob/main/PLANS.md",
+        "agent_retry": "{name} נקטע בגלל תקלה ({why}) - ממשיך ממה שכבר נשמר, ניסיון {n}.",
+        "wd_restart": "העובד של סולידוורקס הפסיק לענות - הפעלתי אותו מחדש.",
+        "wd_kill": "העובד של סולידוורקס נתקע ({why}) - הפעלתי אותו מחדש, והעבודה ממשיכה.",
+        "wd_sw_hung": "סולידוורקס לא מגיב כבר כמה דקות. כדאי לחכות עוד קצת; אם הוא לא חוזר - לשמור מה שאפשר, לסגור ולפתוח מחדש.",
+        "wd_give_up": "הפעלתי את העובד מחדש כמה פעמים וזה לא עזר. כדאי לשמור, לסגור את סולידוורקס ולפתוח אותו מחדש.",
+        "live_doc": "עובד על: {t}",
+        "live_doc_note": "אפשר לעבור לקובץ אחר. הבקשה הזו נשארת על {t}.",
+        "live_sw": "בסוליד עכשיו: {x}",
+        "live_sw_n": "בסוליד עכשיו: {x} ({i} מתוך {n})",
+        "live_last": "תגובה אחרונה לפני {s} שנ'",
+        "live_last_m": "תגובה אחרונה לפני {m} דק'",
+        "live_tok": "{k:.1f}K טוקנים עד עכשיו",
+        "np_q": "אין התקדמות כבר {m} דקות. עדיין לחכות?",
+        "np_wait": "המשך לחכות",
+        "np_stop": "עצור",
+        "np_waiting": "ממשיך לחכות.",
+        "np_stopped": "הבקשה נעצרה אחרי {m} דקות בלי התקדמות. אפשר לנסות שוב, או לחלק אותה לצעדים קטנים יותר.",
+        "limit_session": "הגעת למגבלת השימוש של חשבון ה-Claude שלך (מגבלת 5 השעות).",
+        "limit_week": "הגעת למגבלת השימוש השבועית של חשבון ה-Claude שלך.",
+        "limit_other": "הגעת למגבלת השימוש של חשבון ה-Claude שלך.",
+        "limit_reset": "היא מתאפסת ב-{t}. אפשר לחכות עד אז, או להתחבר לחשבון אחר.",
+        "limit_noreset": "אפשר לחכות שהיא תתאפס, או להתחבר לחשבון אחר.",
+        "limit_btn": "התחבר לחשבון אחר",
+        "limit_ok": "אחכה",
+        "relogin": "נפתח חלון התחברות. אפשר לבחור בו חשבון אחר.",
     },
     "en": {
         "hello": "Hi. Select something in SolidWorks and tell me what to do.",
+        "privacy_title": "What happens to your data",
+        "privacy_lines": [
+            "Only what you ask for: Claude works on the document open in SolidWorks and in the save folder you chose.",
+            "Only with Anthropic: what you type, and what Claude reads from the model to answer, goes to Anthropic encrypted, through your own Claude account. Not to us, not to anyone else.",
+            "Where it is kept: chats stay on this PC, and at Anthropic under your account's settings. On business accounts Anthropic does not train models on it; on a personal account that is your choice in Claude's privacy settings.",
+            "No update without you: a new version is shown here with a short what's new and a link to the code changes, and installs only when you click Update.",
+            "Openly: to build in SolidWorks, Claude runs Python with your Windows permissions. Before deleting, rebuilding or overwriting a file it stops and asks.",
+            "What the add-on itself sends: a daily version check to GitHub, and with Pro only a licence check. Never files, models or chats.",
+        ],
+        "privacy_ok": "Got it",
+        "privacy_doc": "Full security document",
+        "privacy_menu": "Privacy & security",
         "new": "New chat",
         "resumed": "Continuing the previous chat (new chat: the button at the top)",
         "stopped": "Stopped.",
@@ -149,6 +224,15 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "trace": "{n} steps · {s:.0f} s",
         "trace_tokens": " · {k:.0f}K tokens",
         "warn_n": "{n} to check",
+        "hist_head": "Previous chats",
+        "hist_none": "No previous chats on this PC yet.",
+        "hist_open": "Back to: {t}",
+        "logout_q": "Sign out of your Claude account on this PC? This also signs out Claude Code in the terminal. You can sign in again any time.",
+        "logout_btn": "Sign out",
+        "logout_done": "Signed out of Claude.",
+        "logout_fail": "Sign-out failed: {e}",
+        "close_q": "Close the tab? It comes back at your next Windows sign-in, or when you run the SolSmith shortcut.",
+        "close_btn": "Close the tab",
         "fb_up": "Good",
         "fb_down": "Not good",
         "copy": "Copy",
@@ -178,10 +262,13 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "pro_fail": "Could not reach the server: {e}",
         "pro_wait": "Waiting for the payment of {m} · Pro turns on here by itself",
         "pro_done": "Pro is active on this PC ✓ (until {d}). All Pro features are available now.",
+        "pro_update_q": "A Pro update is ready and verified ({n} files changed). Install it?",
+        "pro_updated": "Pro features updated.",
         "pro_expired": "No payment with {m} arrived within 48 hours. Start again from \"Upgrade to Pro\".",
         "update_btn": "Update now",
         "later_btn": "Not now",
         "notes_btn": "What's new",
+        "diff_btn": "Code changes",
         "updating": "Updating... the tab closes and comes back by itself in about half a minute. The installer "
                     "window shows the progress.",
         "later_ok": "I'll remind you tomorrow.",
@@ -189,8 +276,34 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "agent_done": "{name} finished",
         "agent_failed": "{name} failed",
         "agents_report": "All agents have finished - Claude checks and brings it together.",
+        "agents_tokens": "(the agents used about {k}k tokens)",
         "agents_max": "Agents at a time: {n}",
-        "agents_pro": "The free version runs up to 3 agents at a time. Pro runs up to 8: github.com/YanirBarHazan/claude-solidworks-pro/blob/main/PLANS.md",
+        "agents_pro": "The free version runs up to 3 agents at a time. Pro runs up to 8: github.com/YanirBarHazan/solsmith/blob/main/PLANS.md",
+        "agent_retry": "{name} was cut by a fault ({why}) - going on from what it saved, attempt {n}.",
+        "wd_restart": "The SolidWorks worker stopped answering - I started it again.",
+        "wd_kill": "The SolidWorks worker was stuck ({why}) - I restarted it and the work goes on.",
+        "wd_sw_hung": "SolidWorks has not responded for minutes. Wait a little longer; if it does not come back, save what you can, close it and open it again.",
+        "wd_give_up": "Restarting the worker several times did not help. Save, close SolidWorks and open it again.",
+        "live_doc": "Working on: {t}",
+        "live_doc_note": "You can switch to another file. This request stays on {t}.",
+        "live_sw": "In SolidWorks now: {x}",
+        "live_sw_n": "In SolidWorks now: {x} ({i} of {n})",
+        "live_last": "Last reply {s} s ago",
+        "live_last_m": "Last reply {m} min ago",
+        "live_tok": "{k:.1f}K tokens so far",
+        "np_q": "No progress for {m} minutes. Keep waiting?",
+        "np_wait": "Keep waiting",
+        "np_stop": "Stop",
+        "np_waiting": "Waiting on.",
+        "np_stopped": "Stopped after {m} minutes without progress. Try again, or split it into smaller steps.",
+        "limit_session": "Your Claude account has hit its usage limit (the 5-hour limit).",
+        "limit_week": "Your Claude account has hit its weekly usage limit.",
+        "limit_other": "Your Claude account has hit its usage limit.",
+        "limit_reset": "It resets at {t}. Wait until then, or sign in with another account.",
+        "limit_noreset": "Wait for it to reset, or sign in with another account.",
+        "limit_btn": "Sign in with another account",
+        "limit_ok": "I'll wait",
+        "relogin": "A sign-in window opens. You can pick another account there.",
     },
 }
 LANGS = tuple(TXT)
@@ -246,6 +359,41 @@ def find_claude():
     return shutil.which("claude") or (local if os.path.exists(local) else None)
 
 
+def usage_limit(text, now=None):
+    """Claude Code's usage-limit line -> {"kind": session | week | other, "reset": "15:00" or ""} or None.
+    The tab showed it raw, in English ("You've hit your session limit · resets 3pm (Asia/Jerusalem)")."""
+    import re
+    t = (text or "").strip()
+    if not t or len(t) > 400:
+        return None
+    low = t.lower()
+    if not re.search(r"hit your .{0,20}limit|usage limit|limit reached|out of extra usage|credit balance is too low",
+                     low):
+        return None
+    kind = "week" if "weekly" in low else "session" if ("session" in low or "5-hour" in low) else "other"
+    reset = ""
+    m = re.search(r"\|(\d{10})\b", t)                       # older form: "...limit reached|1734567890"
+    if m:
+        reset = time.strftime("%H:%M", time.localtime(int(m.group(1))))
+    else:
+        m = re.search(r"resets?\s+(?:at\s+|on\s+)?(?:(mon|tue|wed|thu|fri|sat|sun)\w*,?\s+(?:at\s+)?)?"
+                      r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", low)
+        if m:
+            h, mi = int(m.group(2)), int(m.group(3) or 0)
+            if m.group(4) == "pm" and h < 12:
+                h += 12
+            elif m.group(4) == "am" and h == 12:
+                h = 0
+            reset = (m.group(1).capitalize() + " " if m.group(1) else "") + f"{h:02d}:{mi:02d}"
+    return {"kind": kind, "reset": reset}
+
+
+def claude_env():
+    """Claude's shell: UTF-8 output without a PYTHONIOENCODING=... prefix on every command (a prefix the permission
+    rules do not match - the logs show it denied), and the job file that binds swx commands to one document."""
+    return dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", SWX_JOB=JOB)
+
+
 def icon_bmp(path):
     w = h = 16
     rows = []
@@ -262,6 +410,11 @@ def icon_bmp(path):
         f.write(struct.pack("<IiiHHIIiiII", 40, w, h, 1, 24, 0, len(pix), 2835, 2835, 0, 0) + pix)
 
 
+# the first screen's contact card: the maker's LinkedIn, and where a company asks for a tailored version.
+# Opened in the browser, never inside the pane.
+LINKEDIN_URL = "https://www.linkedin.com/in/yanir-hazan"   # same address as PLANS.md
+QUOTE_URL = ""               # a form or mailto: for quotes; empty = the LinkedIn profile
+
 # the SolSmith mark (a section-view circle) as the reply avatar
 AI_MARK = ('<svg width="14" height="14" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12" fill="none" '
            'stroke="#e8ebf0" stroke-width="3"></circle><path d="M14 2 A12 12 0 0 1 14 26 Z" fill="#4d7cff"></path>'
@@ -272,6 +425,20 @@ def esc(s):
     return htmlmod.escape(s or "", quote=True)
 
 
+SECURITY_DOC = "https://github.com/YanirBarHazan/solsmith/blob/main/docs/security/README.md"
+
+
+def claude_env():
+    """The environment of the Claude Code processes the tab starts: a company policy may turn off Claude Code's own
+    non-essential traffic (usage metrics, error reports, surveys, /feedback). The model connection itself stays."""
+    env = dict(os.environ)
+    if not policy.allowed("claude_nonessential_traffic"):
+        env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+        env["DISABLE_TELEMETRY"] = "1"
+        env["DISABLE_ERROR_REPORTING"] = "1"
+    return env
+
+
 class ClaudeSession:
     """ONE long-lived headless Claude Code process (stream-json in and out): no start-up per message.
     Restarted with --resume when it died, was stopped, or the allowed folders changed. MCP servers are not
@@ -280,6 +447,7 @@ class ClaudeSession:
     def __init__(self, exe, out, effort="medium"):
         self.exe, self.out, self.effort = exe, out, effort
         self.proc, self.dirs, self.busy, self.t0 = None, None, False, 0.0
+        self.last_event, self.out_tokens = 0.0, 0     # progress for the working card and the no-progress check
 
     def is_alive(self):
         return self.busy
@@ -298,7 +466,7 @@ class ClaudeSession:
             cmd += ["--add-dir", d]
         if session:
             cmd += ["--resume", session]
-        self.proc = subprocess.Popen(cmd, cwd=AGENT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.proc = subprocess.Popen(cmd, cwd=AGENT, env=claude_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
                                      creationflags=subprocess.CREATE_NO_WINDOW)
         self.dirs = list(dirs)
@@ -310,6 +478,7 @@ class ClaudeSession:
             self.kill()
             self._start(session, dirs)
         self.busy, self.t0 = True, time.time()
+        self.last_event, self.out_tokens = self.t0, 0
         msg = {"type": "user", "message": {"role": "user", "content": prompt}}
         self.proc.stdin.write(json.dumps(msg, ensure_ascii=False) + "\n")
         self.proc.stdin.flush()
@@ -320,6 +489,7 @@ class ClaudeSession:
                 line = line.strip()
                 if not line:
                     continue
+                self.last_event = time.time()
                 try:
                     ev = json.loads(line)
                 except ValueError:
@@ -329,6 +499,7 @@ class ClaudeSession:
                 if t == "system" and ev.get("subtype") == "init":
                     self.out.put(("session", ev.get("session_id")))
                 elif t == "assistant":
+                    self.out_tokens += ((ev.get("message") or {}).get("usage") or {}).get("output_tokens") or 0
                     for blk in ev.get("message", {}).get("content", []):
                         if blk.get("type") == "text" and blk.get("text", "").strip():
                             self.out.put(("text", blk["text"].strip()))
@@ -374,7 +545,10 @@ def installed_version():
 
 
 def check_update(q, force=False):
-    """Background: ask GitHub once a day whether a newer version is out; the answer goes to the tab's queue."""
+    """Background: ask GitHub once a day whether a newer version is out; the answer goes to the tab's queue.
+    A company policy ("update_check": false) turns it off: IT rolls out pinned versions itself."""
+    if not policy.allowed("update_check"):
+        return
     try:
         info = updater.check(installed_version(), UPDATE_STATE, force=force)
         if info:
@@ -438,6 +612,15 @@ def start_worker():
         return _start_worker()
 
 
+def kill_worker():
+    """End the worker process (the watchdog found it stuck inside one SolidWorks call). SolidWorks stays open."""
+    old = read_json(os.path.join(PANEL, "worker.json"), {}) or {}
+    if old.get("pid"):
+        subprocess.run(["taskkill", "/F", "/PID", str(old["pid"])], capture_output=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+        time.sleep(0.5)
+
+
 def _start_worker():
     sys.path.insert(0, HERE)
     import swx
@@ -474,6 +657,7 @@ class Bridge:
         self.run_ = None
         self.claude = None
         self.worker = None
+        self.alive = True               # False when this tab ended: its watchdog thread ends too
         self.attach = []
         self.sel_info, self.sel_txt = None, ""
         self.set = read_json(SETTINGS, {}) or {}
@@ -485,16 +669,26 @@ class Bridge:
         self.steps = []                 # this turn: [{"id", "label", "state": now / done / fail, "raw"}]
         self.update_info = None
         self.pro_line, self.pro_card_due = None, False
+        self._pro_asked = None          # the Pro update version already offered in this tab session
+        # inject.json lets a local script type into the tab (live tests). Off unless a developer turns it on
+        # (SWPANEL_TEST_HOOKS=1) or a policy allows it: otherwise any program could put words in the user's mouth.
+        self.test_hooks = os.environ.get("SWPANEL_TEST_HOOKS") == "1" or policy.allowed("test_hooks")
         self.mgr = None                 # background agents (agents.py), created on the first [[AGENT]] line
         self.ag = {}                    # id -> latest agent dict, in arrival order
         self.ag_open = set()
         self.agent_report = None        # results waiting for the main chat to be free
         self.last_request = ""
         self.last_reply = ""
+        self.job = None                 # the document this request is bound to: {"doc": path, "title"}
+        self.doc_dirs = []              # folders of bound documents Claude may read (added with --add-dir)
+        self.wstat = None               # the worker's `status` while a request runs (live card, progress)
+        self.w_progress = 0.0           # when the worker last showed progress (a new step)
+        self.np_asked = False           # "still working?" shown for this stretch without progress
+        self.np_extra = 0.0             # "keep waiting" pushes the stop this far
 
     def t(self, key, **kw):
         s = TXT[self.lang].get(key) or TXT["he"][key]
-        return s.format(**kw) if kw else s
+        return s.format(**kw) if kw and isinstance(s, str) else s
 
     # ---- page helpers (main thread only) ----
     def doc(self):
@@ -588,6 +782,8 @@ class Bridge:
         self.el("send").style.display = "none" if on else "inline-block"
         if not on:
             self.el("steps").innerHTML = ""
+            self.el("live").innerHTML = ""
+            self._live_html = ""
 
     # ---- background agents
     def launch_agent(self, a):
@@ -598,34 +794,86 @@ class Bridge:
         conv = os.path.join(AGENT, "agents", f"{time.strftime('%Y%m%d-%H%M%S')}-{a.id}")
         os.makedirs(work, exist_ok=True)
         os.makedirs(conv, exist_ok=True)
+        a.work = work
         prompt = (a.task + f"\n\nYour folder for files: {work}\nLanguage: {self.lang}")
+        if a.inputs:                # the agents it waits for: their reports and folders (open their parts there)
+            prompt += "\n\nFinished before you (use their files, do not rebuild them):\n" + a.inputs
+        if a.attempt > 1:           # a retry after a fault: go on from what the first attempt saved
+            have = sorted(f for f in os.listdir(work) if os.path.isfile(os.path.join(work, f)))[:40]
+            prompt += (f"\n\nAttempt {a.attempt}: the previous attempt was cut by a fault outside your work "
+                       f"({a.fault}). Files already in your folder: {', '.join(have) or 'none'}. Go on from them: "
+                       "check a saved part with `card --doc PATH` and build only what is missing or broken.")
         cmd = [self.exe, "-p", prompt, "--output-format", "stream-json", "--verbose",
                "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
                "--append-system-prompt-file", os.path.join(AGENT, "AGENT_PROMPT.md"),
                "--permission-mode", "acceptEdits", "--allowedTools", *ALLOWED_TOOLS,
                "--disallowedTools", "PowerShell", "--tools", "Bash,Read,Write,Edit,Glob,Grep",
-               "--effort", self.set.get("effort", "medium"), "--add-dir", self.set["save_dir"]]
-        log(f"agent {a.id} {a.name!r} started")
+               "--effort", self.set.get("agent_effort") or self.set.get("effort", "medium"),
+               "--model", a.model or self.agent_model(), "--add-dir", self.set["save_dir"]]
+        log(f"agent {a.id} {a.name!r} started model={a.model or self.agent_model()} attempt={a.attempt}")
         return subprocess.Popen(cmd, cwd=conv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
-                                env=dict(os.environ, SWX_PRIORITY="low"),   # the user's own requests go first
+                                env=dict(claude_env(), SWX_PRIORITY="low"),   # the user's own requests go first
                                 creationflags=subprocess.CREATE_NO_WINDOW)
 
     def start_agents(self, items):
         if self.mgr is None:
             self.mgr = agentsmod.AgentManager(self.launch_agent, self.q, lang=self.lang,
-                                              max_parallel=self.max_agents())
+                                              max_parallel=self.max_agents(), on_finish=self.agent_finished)
         if not self.mgr.active():
             self.mgr.clear_finished()
             self.ag = {}
         self.sys(self.t("agents_start", n=len(items), m=self.mgr.max))
-        for name, task in items:
-            self.mgr.add(name, task)
+        self.mgr.add_batch(items)
         try:
             w = start_worker()
             self.worker = w or self.worker
         except Exception as e:
             log(f"worker start failed: {e!r}"[:200])
+
+    def agent_finished(self, a):
+        """An agent ended for good: close its hidden, saved documents so they do not pile up in SolidWorks (each
+        costs memory; many of them is what crashed the tab before). Its files stay on disk."""
+        if not a.work:
+            return
+
+        def go():
+            import swx
+            r = swx.call("close", ["--under", a.work])
+            log(f"agent {a.id} close: {str(r.get('result'))[:200]}")
+        threading.Thread(target=go, daemon=True).start()
+
+    # ---- the worker's watchdog
+    def watch_worker(self):
+        """Every WATCH_EVERY s: is the worker stuck or gone while work needs it? (watchdog.py decides.)"""
+        import swx
+        import watchdog
+        wd = watchdog.Watchdog()
+        while self.alive and not os.path.exists(STOP):
+            time.sleep(WATCH_EVERY)
+            try:
+                needed = bool((self.mgr and self.mgr.active()) or (self.run_ and self.run_.is_alive()))
+                if not needed and not os.path.exists(os.path.join(PANEL, "worker.json")):
+                    continue
+                st = swx.call("status", [])
+                act, why = wd.check(st if st.get("ok") else None, needed, sw_hung=watchdog.sw_window_hung)
+                if act == "ok":
+                    continue
+                log(f"watchdog: {act}: {why}"[:300])
+                if act == "kill":
+                    kill_worker()
+                if act in ("kill", "restart"):
+                    w = start_worker()
+                    self.worker = w or self.worker
+                self.q.put(("watchdog", (act, why)))
+            except Exception as e:
+                log(f"watchdog: {e!r}"[:300])
+
+    def agent_model(self):
+        """The model background agents use unless the plan names one: a clear, bounded task (one part from full
+        values) does not need the strongest model, and costs a fraction of it (settings.json "agent_model")."""
+        m = str(self.set.get("agent_model") or "sonnet").lower()
+        return m if m in panel_steps.MODELS else "sonnet"
 
     def max_agents(self):
         n = self.set.get("max_agents", agentsmod.MAX_PARALLEL)
@@ -771,9 +1019,13 @@ class Bridge:
         if echo:
             self.bubble(text, "me")
         self.chatlog("user", text)
+        self.selection()
+        self.bind_job()
         ctx = {"solidworks_rev": _get(self.sw, "RevisionNumber"), "require_rev": REQUIRE,
                "active_document": self.sel_info, "save_folder": self.set["save_dir"],
                "attached_files": self.attach, "ui_language": self.lang}
+        if self.job and self.job.get("doc"):
+            ctx["job_document"] = self.job["doc"]
         if self.pro_line:
             ctx["pro"] = self.pro_line
         if not self.set.get("session"):
@@ -787,9 +1039,109 @@ class Bridge:
             self.claude = ClaudeSession(self.exe, self.q, self.set.get("effort", "medium"))
         self.run_ = self.claude
         threading.Thread(target=self.warm_worker, daemon=True).start()
-        self.claude.send(prompt, self.set.get("session"), [self.set["save_dir"]])
+        self.claude.send(prompt, self.set.get("session"), [self.set["save_dir"]] + self.doc_dirs)
+        self.wstat, self.w_progress, self.np_asked, self.np_extra = None, time.time(), False, 0.0
+        threading.Thread(target=self.poll_worker, args=(self.claude,), daemon=True).start()
         self.busy(True)
         log(f"run: session={self.set.get('session')} chars={len(text)}")
+
+    def bind_job(self):
+        """This request belongs to the document active NOW: swx commands without --doc go to it (swx.bind_job)
+        while the user works on in other documents. Its folder becomes readable for Claude (ls / Read there
+        were denied: the model folders are outside the save folder)."""
+        info = self.sel_info if isinstance(self.sel_info, dict) else {}
+        path = info.get("path") or ""
+        self.job = {"doc": path, "title": info.get("doc") or "", "t": time.time()}
+        try:
+            write_json(JOB, self.job)
+        except OSError as e:
+            log(f"job file: {e!r}"[:200])
+        d = os.path.dirname(path) if path else ""
+        save = os.path.normcase(os.path.abspath(self.set["save_dir"]))
+        if d and os.path.isdir(d) and not os.path.normcase(os.path.abspath(d)).startswith(save) \
+                and d not in self.doc_dirs:
+            self.doc_dirs = (self.doc_dirs + [d])[-MAX_DOC_DIRS:]
+
+    def poll_worker(self, session):
+        """While a request runs: the worker's status every 3 s (what runs in SolidWorks, which step) for the
+        live card and the no-progress check. `status` is answered at once, also while a command runs."""
+        sys.path.insert(0, HERE)
+        import swx
+        last = None
+        while session.busy and not os.path.exists(STOP):
+            try:
+                r = swx.call("status", [])
+                st = r.get("result") if r.get("ok") else None
+            except Exception:
+                st = None
+            self.wstat = st if isinstance(st, dict) and st.get("busy") else None
+            key = self.wstat and (self.wstat.get("id"), self.wstat.get("steps"), self.wstat.get("step"))
+            if key and key != last:
+                self.w_progress = time.time()
+            last = key
+            time.sleep(3)
+        self.wstat = None
+
+    def live(self):
+        """The lines under "Working on the request": which document, what runs in SolidWorks now, when Claude
+        last answered and the tokens so far. Called about once a second while busy."""
+        cl = self.claude
+        if not (self.run_ and self.run_.is_alive()) or cl is None:
+            return
+        rows = []
+        if self.job and self.job.get("title"):
+            rows.append(self.t("live_doc", t=self.job["title"]))
+        w = self.wstat
+        if w:
+            x = w.get("step") or {"run": "script"}.get(w.get("cmd"), w.get("cmd") or "")
+            of = w.get("of")
+            rows.append(self.t("live_sw_n", x=x, i=of[0], n=of[1]) if of and of[1] else self.t("live_sw", x=x))
+        ago = max(0, int(time.time() - (cl.last_event or cl.t0)))
+        line = self.t("live_last", s=ago) if ago < 120 else self.t("live_last_m", m=ago // 60)
+        if cl.out_tokens >= 100:
+            line += " · " + self.t("live_tok", k=cl.out_tokens / 1000)
+        rows.append(line)
+        if self.job and self.job.get("title") and self.sel_info and isinstance(self.sel_info, dict) \
+                and self.sel_info.get("doc") and self.sel_info.get("doc") != self.job["title"]:
+            rows.append(self.t("live_doc_note", t=self.job["title"]))
+        html_ = "".join(f"<div>{esc(r)}</div>" for r in rows)
+        if html_ != getattr(self, "_live_html", None):
+            self._live_html = html_
+            self.el("live").innerHTML = html_
+
+    def check_progress(self):
+        """No step, no text and no new script step for NO_PROGRESS_S: ask; for STUCK_S (+ any "keep waiting"):
+        stop. The logs: 10% of the requests ran over 20 minutes, one 4.4 hours, and both long ones failed."""
+        cl = self.claude
+        if not (self.run_ and self.run_.is_alive()) or cl is None:
+            return
+        last = max(cl.last_event or cl.t0, self.w_progress)
+        idle = time.time() - last
+        ask_s = float(self.set.get("no_progress_min", NO_PROGRESS_S / 60)) * 60
+        if idle >= STUCK_S + self.np_extra:
+            log(f"no progress for {idle:.0f} s: stopped")
+            self.handle_flag("stop")
+            self.bubble(self.t("np_stopped", m=int(idle // 60)), "ai err")
+            self.chatlog("system", "stopped: no progress")
+        elif idle >= ask_s and not self.np_asked:
+            self.np_asked = True
+            log(f"no progress for {idle:.0f} s: asked")
+            self.bubble(self.t("np_q", m=int(idle // 60)), card=self.card([("np_wait", self.t("np_wait"), "ok"),
+                                                                           ("stop", self.t("np_stop"), "no")]))
+        elif idle < ask_s:
+            self.np_asked = False
+
+    def show_limit(self, info):
+        key = {"session": "limit_session", "week": "limit_week"}.get(info["kind"], "limit_other")
+        r = info.get("reset") or ""
+        if self.lang == "he":                       # "Mon 09:00" -> "יום ב' 09:00"
+            for en, he in (("Sun", "יום א'"), ("Mon", "יום ב'"), ("Tue", "יום ג'"), ("Wed", "יום ד'"),
+                           ("Thu", "יום ה'"), ("Fri", "יום ו'"), ("Sat", "שבת")):
+                r = r.replace(en, he)
+        tail = self.t("limit_reset", t=r) if r else self.t("limit_noreset")
+        self.bubble(self.t(key) + "\n" + tail, "ai err",
+                    card=self.card([("relogin", self.t("limit_btn"), "ok"), ("noop", self.t("limit_ok"), "ghost")]))
+        log(f"usage limit ({info['kind']}, resets {info.get('reset') or '?'})")
 
     def warm_worker(self):
         try:
@@ -815,12 +1167,45 @@ class Bridge:
 
     def pro_card(self):
         """The Pro offer: once under the first reply of a conversation, and when Claude ends a reply with [[PRO]]
-        (a Pro feature was asked for). The button opens the payment page in the browser."""
+        (a Pro feature was asked for). The button opens the payment page in the browser. Never under a company
+        policy that turns Pro off."""
+        if not policy.allowed("pro"):
+            return
         self.add('<div class="pro"><div class="pro-h"><span class="pro-badge">PRO</span>'
                  f'{esc(self.t("pro_title"))}</div><div class="pro-t">{esc(self.t("pro_text"))}</div>'
                  f'<div class="pro-p">{esc(self.t("pro_price"))}</div><div class="card">'
                  f'<button class="buy" onclick="act(\'pro_buy\')">{esc(self.t("pro_buy"))}</button>'
                  f'<button class="ghost" onclick="act(\'pro_plans\')">{esc(self.t("pro_plans"))}</button>'
+                 '</div></div>')
+
+    def pro_update_card(self):
+        """A newer Pro bundle was downloaded and verified (pro_license.sync_bundle): ask before it replaces the
+        installed one. Once per version; "Later" asks again at the next start."""
+        try:
+            import pro_license
+            up = pro_license.pending_update()
+        except Exception as e:
+            log(f"pro update check failed: {e!r}"[:200])
+            return
+        if not up or self._pro_asked == up["version"]:
+            return
+        self._pro_asked = up["version"]
+        names = sorted({os.path.splitext(os.path.basename(x))[0] for x in up["changed"] + up["added"]
+                        if x.endswith((".py", ".md"))})
+        text = self.t("pro_update_q", n=len(up["changed"]) + len(up["added"]))
+        if names:
+            text += "\n" + "\n".join("- " + x for x in names[:8]) + ("\n- ..." if len(names) > 8 else "")
+        self.bubble(text, card=self.card([("pro_apply", self.t("update_btn"), "ok"),
+                                          ("pro_later", self.t("later_btn"), "no")]))
+
+    def privacy_card(self):
+        """First start (and menu > Privacy & security): what runs where and what leaves the PC, in plain words.
+        docs/security/README.md says the same at length; keep the two in step."""
+        lines = "".join(f'<div class="li">{esc(x)}</div>' for x in self.t("privacy_lines"))
+        self.add(f'<div class="pro privacy"><div class="pro-h">{esc(self.t("privacy_title"))}</div>'
+                 f'<div class="pro-t">{lines}</div><div class="card">'
+                 f'<button class="ok" onclick="act(\'privacy_ok\')">{esc(self.t("privacy_ok"))}</button>'
+                 f'<button class="ghost" onclick="act(\'privacy_doc\')">{esc(self.t("privacy_doc"))}</button>'
                  '</div></div>')
 
     def pro_mail_card(self):
@@ -940,6 +1325,7 @@ class Bridge:
             self.set.pop("session", None)
             self.save_settings()
             self.el("chat").innerHTML = ""
+            self.show_recent()
             self.sys(self.t("new"))
         elif flag == "folder":
             self.pick_folder()
@@ -970,6 +1356,8 @@ class Bridge:
         elif flag == "update_later":
             updater.snooze(UPDATE_STATE)
             self.sys(self.t("later_ok"))
+        elif flag == "update_diff" and self.update_info:
+            os.startfile(updater.compare_url(installed_version(), self.update_info["ref"]))
         elif flag == "update_notes" and self.update_info and self.update_info.get("url"):
             os.startfile(self.update_info["url"])          # the browser, not this pane
         elif flag == "pro_buy":
@@ -986,6 +1374,37 @@ class Bridge:
                 os.startfile(pro_license.PLANS_URL)
             except Exception as e:
                 log(f"pro link failed: {e!r}"[:200])
+        elif flag in ("linkedin", "quote"):
+            url = (QUOTE_URL if flag == "quote" else "") or LINKEDIN_URL
+            if url.startswith(("https://", "mailto:")):
+                os.startfile(url)                          # the browser / mail app, not this pane
+        elif flag == "history":
+            self.history_card()
+        elif flag.startswith("resume:"):
+            sid = flag[7:]
+            if any(c["sid"] == sid for c in self.conversations(1000)):
+                self.resume(sid)
+        elif flag == "logout":
+            self.bubble(self.t("logout_q"), card=self.card([("logout_yes", self.t("logout_btn"), "ok"),
+                                                            ("noop", self.t("later_btn"), "no")]))
+        elif flag == "logout_yes" and self.exe:
+            if self.run_ and self.run_.is_alive():
+                self.run_.kill()
+            try:
+                r = subprocess.run([self.exe, "auth", "logout"], capture_output=True, encoding="utf-8",
+                                   errors="replace", timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+                ok = r.returncode == 0
+                self.sys(self.t("logout_done") if ok else self.t("logout_fail", e=(r.stdout + r.stderr).strip()[:120]))
+            except Exception as e:
+                self.sys(self.t("logout_fail", e=repr(e)[:120]))
+            log("logout")
+            self.offer_login()
+        elif flag == "close":
+            self.bubble(self.t("close_q"), card=self.card([("close_yes", self.t("close_btn"), "ok"),
+                                                           ("noop", self.t("later_btn"), "no")]))
+        elif flag == "close_yes":
+            log("closed by the user")
+            open(STOP, "w").close()          # the tab and the watcher end; the sign-in shortcut starts them again
         elif flag in ("fb:up", "fb:down"):
             # a thumb under a reply: kept in the local chat log only (nothing is sent anywhere)
             self.chatlog("feedback", flag[3:] + " | " + (self.last_request or "")[:200])
@@ -1000,14 +1419,46 @@ class Bridge:
                     os.startfile(p)                    # Excel / the browser, not this pane
             except Exception as e:
                 log(f"open failed: {e!r}"[:200])
+        elif flag == "pro_apply":
+            try:
+                import pro_license
+                r = pro_license.apply_pending()
+            except Exception as e:
+                r = f"error {e!r}"[:200]
+            log(f"pro update: {r}")
+            self.sys(self.t("pro_updated") if r == "updated" else r)
+        elif flag == "pro_later":
+            self.sys(self.t("later_ok"))
+        elif flag == "privacy":
+            self.privacy_card()
+        elif flag == "privacy_ok":
+            self.set["privacy_seen"] = installed_version()
+            self.save_settings()
+        elif flag == "privacy_doc":
+            os.startfile(SECURITY_DOC)                     # the browser, not this pane
         elif flag == "plan_edit":
             self.el("req").focus()
+        elif flag == "np_wait":
+            self.np_extra += NO_PROGRESS_S          # the automatic stop moves on as well
+            if self.claude:
+                self.claude.last_event = time.time()
+            self.np_asked = False
+            self.sys(self.t("np_waiting"))
+        elif flag == "relogin":                     # usage limit: sign in with another account
+            if self.exe:
+                subprocess.Popen([self.exe, "auth", "login"], cwd=AGENT, creationflags=subprocess.CREATE_NEW_CONSOLE)
+                self.sys(self.t("relogin"))
 
     def handle_event(self, kind, p):
         if kind == "session" and p:
             self.new_session = p          # kept only if the turn succeeds (see "result")
         elif kind == "text":
             if p.startswith("Not logged in"):
+                return
+            lim = usage_limit(p)
+            if lim:
+                self.limit_shown = True
+                self.show_limit(lim)
                 return
             show, plan, _marker = panel_steps.parse_reply(p)
             show, items = panel_steps.parse_agents(show)
@@ -1045,7 +1496,15 @@ class Bridge:
             if not p["ok"] and "no conversation found" in txt.lower():
                 self.set.pop("session", None)      # resumed conversation is gone: next message starts fresh
                 self.save_settings()
-            if not p["ok"]:
+            lim = usage_limit(txt)
+            if lim:                               # shown once, in Hebrew / English, not the raw English line
+                if not getattr(self, "limit_shown", False):
+                    self.show_limit(lim)
+                txt = ""
+            self.limit_shown = False
+            if lim:
+                pass
+            elif not p["ok"]:
                 if "login" in txt.lower():
                     self.offer_login()
                 else:
@@ -1090,16 +1549,30 @@ class Bridge:
             old = self.ag.get(p["id"], {}).get("state")
             self.ag[p["id"]] = p
             self.show_agents()
+            if old in ("running", "failed") and p["state"] == "queued" and p.get("fault"):
+                self.sys(self.t("agent_retry", name=p["name"], why=p["fault"], n=p.get("attempt", 2)))
             if old == "running" and p["state"] in ("done", "failed"):
                 key = "agent_done" if p["state"] == "done" else "agent_failed"
                 self.bubble(self.t(key, name=p["name"]), card=self.img_card(p["images"]))
+        elif kind == "watchdog":
+            act, why = p
+            if act == "kill":
+                self.sys(self.t("wd_kill", why=why))
+            elif act == "restart":
+                self.sys(self.t("wd_restart"))
+            elif act == "sw_hung":
+                self.sys(self.t("wd_sw_hung"))
+            elif act == "give_up":
+                self.sys(self.t("wd_give_up"))
         elif kind == "agents_done":
             self.agent_report = agentsmod.results_message(p, self.lang)
-            self.sys(self.t("agents_report"))
+            self.sys(self.t("agents_report") + " " + self.t("agents_tokens",
+                                                             k=sum(a.get("tokens", 0) for a in p) // 1000))
             self.flush_agent_report()
         elif kind == "pro" and p:
             self.pro_line = p
             log(p[:80])
+            self.pro_update_card()
         elif kind == "claim":
             st = p.get("status")
             if st == "done":
@@ -1126,10 +1599,15 @@ class Bridge:
             self.offer_login()
         elif kind == "update" and p:
             self.update_info = p
+            # nothing changes on this PC until the user clicks Update: the card says what is new in a few lines,
+            # and links to the full notes and to the exact code changes on GitHub
             cur = self.t("update_q", v=p["version"], cur=installed_version())
-            self.bubble(cur, card=self.card([("update_now", self.t("update_btn"), "ok"),
-                                             ("update_later", self.t("later_btn"), "no"),
-                                             ("update_notes", self.t("notes_btn"), "ghost")]))
+            points = updater.summary(p.get("notes"))
+            text = cur + ("\n" + "\n".join("- " + x for x in points) if points else "")
+            self.bubble(text, card=self.card([("update_now", self.t("update_btn"), "ok"),
+                                              ("update_later", self.t("later_btn"), "no"),
+                                              ("update_notes", self.t("notes_btn"), "ghost"),
+                                              ("update_diff", self.t("diff_btn"), "ghost")]))
         elif kind == "raw":
             log(f"raw: {p}")
         elif kind == "error":
@@ -1160,6 +1638,55 @@ class Bridge:
         self.sys(self.t("login_wait"))
         self.login_poll = time.time()
 
+    def conversations(self, limit=12):
+        """Earlier chats from the local chat log, newest first: [{"sid", "title" (first request), "t" (last time)}].
+        Claude Code keeps each conversation, so any of them can be resumed (--resume)."""
+        convs = {}
+        try:
+            for l in open(os.path.join(PANEL, "chat.log.jsonl"), encoding="utf-8"):
+                try:
+                    d = json.loads(l)
+                except ValueError:
+                    continue
+                sid = d.get("session")
+                if not sid or d.get("who") not in ("user", "claude"):
+                    continue
+                c = convs.setdefault(sid, {"sid": sid, "title": "", "t": ""})
+                if d["who"] == "user" and not c["title"]:
+                    c["title"] = " ".join((d.get("text") or "").split())[:70]
+                c["t"] = d.get("t", "")
+        except OSError:
+            return []
+        rows = sorted((c for c in convs.values() if c["title"]), key=lambda c: c["t"], reverse=True)
+        return rows[:limit]
+
+    def show_recent(self):
+        """The first screen's short list of earlier chats (the page shows it only while the chat is empty)."""
+        cur = self.set.get("session")
+        rows = [c for c in self.conversations(4) if c["sid"] != cur][:3]
+        self.el("recent").innerHTML = "".join(
+            f'<div class="rc" onclick="act(\'resume:{esc(c["sid"])}\')"><span class="rt">{esc(c["t"][5:16])}</span>'
+            f'{esc(c["title"])}</div>' for c in rows)
+        self.el("recentbox").style.display = "block" if rows else "none"
+
+    def history_card(self):
+        rows = self.conversations()
+        if not rows:
+            self.sys(self.t("hist_none"))
+            return
+        items = "".join(f'<div class="rc" onclick="act(\'resume:{esc(c["sid"])}\')"><span class="rt">'
+                        f'{esc(c["t"][5:16])}</span>{esc(c["title"])}</div>' for c in rows)
+        self.add(f'<div class="pro hist"><div class="pro-h">{esc(self.t("hist_head"))}</div>{items}</div>')
+
+    def resume(self, sid):
+        """Open an earlier chat: its messages come back from the local log, and the next message continues it."""
+        if self.run_ and self.run_.is_alive():
+            self.run_.kill()
+        self.set["session"] = sid
+        self.save_settings()
+        self.el("chat").innerHTML = ""
+        self.replay()
+
     def replay(self):
         sid = self.set.get("session")
         if not sid:
@@ -1183,15 +1710,17 @@ class Bridge:
     def loop(self):
         self.show_info()
         self.replay()          # nothing to replay: the page shows its first screen (greeting, tour, privacy lines)
+        self.show_recent()
         self.login_poll = None
         if self.exe:
             threading.Thread(target=check_login, args=(self.q, self.exe), daemon=True).start()
         threading.Thread(target=check_pro, args=(self.q,), daemon=True).start()
         threading.Thread(target=self.warm_worker, daemon=True).start()   # warm before the first message
+        threading.Thread(target=self.watch_worker, daemon=True).start()  # a stuck or gone worker is restarted
         if self.claim_email():
             self.claim_thread = threading.Thread(target=claim_wait, args=(self.q,), daemon=True)
             self.claim_thread.start()
-        last_sel = 0.0
+        last_sel = last_live = 0.0
         last_upd = time.time()
         threading.Thread(target=check_update, args=(self.q,), daemon=True).start()
         while not os.path.exists(STOP):
@@ -1204,7 +1733,7 @@ class Bridge:
                 flag.value = ""
                 self.handle_flag(f)
             inj = os.path.join(PANEL, "inject.json")   # test hook: {"text": ...} or {"flag": ...}
-            if os.path.exists(inj):
+            if self.test_hooks and os.path.exists(inj):
                 js = read_json(inj, {}) or {}
                 os.remove(inj)
                 if js.get("text"):
@@ -1221,6 +1750,10 @@ class Bridge:
                 if self.logged_in():
                     self.login_poll = None
                     self.sys(self.t("login_ok"))
+            if time.time() - last_live >= 1.0:
+                last_live = time.time()
+                self.live()
+                self.check_progress()
             if time.time() - last_sel >= 1.5:
                 last_sel = time.time()
                 self.selection()
@@ -1241,19 +1774,95 @@ def sw_running():
         return False
 
 
+CRASH_LOG = os.path.join(PANEL, "crash.log")
+WATCH_BUSY = 3           # exit code of a watcher that found another one running (the supervisor waits, no restart)
+
+
+def crash_log(name):
+    """pythonw has no console: an unhandled error, or a hard crash inside a COM call, used to end the process
+    without a single line (2026-12-09 15:04: the tab vanished, the log says nothing). Now every unhandled error
+    goes to taskpane.log + crash.log, and a hard crash leaves its stack in crash.log (faulthandler)."""
+    import faulthandler
+    import traceback
+    os.makedirs(PANEL, exist_ok=True)
+    try:
+        if os.path.getsize(CRASH_LOG) > 1_000_000:
+            os.replace(CRASH_LOG, CRASH_LOG + ".old")
+    except OSError:
+        pass
+    f = open(CRASH_LOG, "a", encoding="utf-8", buffering=1)
+    f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + f"{name} started, pid {os.getpid()}\n")
+    faulthandler.enable(file=f, all_threads=True)
+    if sys.stderr is None:
+        sys.stderr = f
+    if sys.stdout is None:
+        sys.stdout = f
+
+    def hook(et, ev, tb):
+        try:
+            log(f"unhandled error ({name}): {ev!r}"[:300])
+        except Exception:
+            pass
+        f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + "".join(traceback.format_exception(et, ev, tb)))
+    sys.excepthook = hook
+    threading.excepthook = lambda a: hook(a.exc_type, a.exc_value, a.exc_traceback)
+    return f
+
+
+def supervise(spawn=None, sleep=time.sleep, clock=time.time, max_restarts=5, window_s=600):
+    """`watch`, the process started at Windows sign-in: a tiny loop with no SolidWorks or page code in it, so it
+    has nothing to crash on. It runs the real watcher (`watch-child`) as its own process and starts it again when
+    that process ends without `stop` - a crash used to leave no tab until the next Windows sign-in. More than
+    `max_restarts` ends within `window_s`: it waits `window_s` before the next try (and says so in the log)."""
+    if spawn is None:
+        import win32api
+        import win32event
+        import winerror
+        _mutex = win32event.CreateMutex(None, False, "Local\\swpanel_supervisor")    # noqa: F841 - held for life
+        if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
+            return
+        pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+
+        def spawn():
+            return subprocess.Popen([pyw if os.path.exists(pyw) else sys.executable, os.path.abspath(__file__),
+                                     "watch-child"], cwd=HERE, creationflags=subprocess.CREATE_NO_WINDOW).wait()
+    os.makedirs(PANEL, exist_ok=True)
+    if os.path.exists(STOP):
+        os.remove(STOP)
+    log("supervisor started")
+    ends = []
+    while not os.path.exists(STOP):
+        t0 = clock()
+        rc = spawn()
+        if os.path.exists(STOP):
+            break
+        if rc == WATCH_BUSY:                 # an older watcher still runs (before an update finished): wait
+            sleep(30)
+            continue
+        log(f"tab process ended without stop (exit code {rc if rc is None or rc < 0 else hex(rc)}, after "
+            f"{clock() - t0:.0f} s): starting it again" + (" - see crash.log" if rc else ""))
+        now = clock()
+        ends = [t for t in ends if now - t < window_s] + [now]
+        if len(ends) > max_restarts:
+            log(f"tab process ended {len(ends)} times in {window_s // 60} min: next try in {window_s // 60} min")
+            sleep(window_s)
+            ends = []
+        else:
+            sleep(3)
+    log("supervisor stopped")
+
+
 def watch():
-    """Background watcher (started at Windows sign-in or by hand): every time SolidWorks starts, add the tab;
-    when SolidWorks closes, wait for the next start. One instance per user. Ends with `stop`."""
+    """Background watcher (the `watch-child` of `supervise`, or by hand): every time SolidWorks starts, add the
+    tab; when SolidWorks closes, wait for the next start. One instance per user. Ends with `stop`."""
     import pythoncom
     import win32api
     import win32event
     import winerror
     _mutex = win32event.CreateMutex(None, False, "Local\\swpanel_watch")
     if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
-        return
+        sys.exit(WATCH_BUSY)
     os.makedirs(PANEL, exist_ok=True)
-    if os.path.exists(STOP):
-        os.remove(STOP)
     pythoncom.CoInitialize()
     log("watcher started")
     while not os.path.exists(STOP):
@@ -1297,6 +1906,112 @@ def watch_once():
             break
 
 
+def sw_pid(sw):
+    try:
+        import win32process
+        return win32process.GetWindowThreadProcessId(int(sw.Frame().GetHWnd()))[1]
+    except Exception:
+        return None
+
+
+def pane_pages(pid):
+    """[(hwnd, page)] of every IE control in SolidWorks' windows (process `pid`): WM_HTML_GETOBJECT is the
+    documented way for another process to reach the page of an IE control."""
+    import pythoncom
+    import win32gui
+    import win32process
+    msg = win32gui.RegisterWindowMessage("WM_HTML_GETOBJECT")
+    hwnds = []
+
+    def child(h, _):
+        if win32gui.GetClassName(h) == "Internet Explorer_Server":
+            hwnds.append(h)
+        return True
+
+    def top(h, _):
+        if win32process.GetWindowThreadProcessId(h)[1] == pid:
+            try:
+                win32gui.EnumChildWindows(h, child, None)
+            except Exception:
+                pass
+        return True
+    win32gui.EnumWindows(top, None)
+    out = []
+    for h in hwnds:
+        try:
+            lres = win32gui.SendMessageTimeout(h, msg, 0, 0, 0x0002, 1000)[1]       # SMTO_ABORTIFHUNG
+            out.append((h, pythoncom.ObjectFromLresult(lres, pythoncom.IID_IDispatch, 0)))
+        except Exception:
+            pass
+    return out
+
+
+class AdoptedPane:
+    """A tab page left in SolidWorks by a process that ended (crash, kill): SolidWorks keeps its icon and page,
+    and only the process that made a task-pane view can remove it. Taking it over instead of adding a new view
+    means no second, dead icon (the logs: 'a second icon that does nothing'). Bridge only needs .Document."""
+    def __init__(self, hwnd, url):
+        self.hwnd, self.url, self._doc = hwnd, url, None
+
+    @property
+    def Document(self):
+        if self._doc is None:
+            self._doc = pane_pages_of(self.hwnd)[0][1]
+        return self._doc
+
+
+def pane_pages_of(hwnd):
+    import pythoncom
+    import win32gui
+    msg = win32gui.RegisterWindowMessage("WM_HTML_GETOBJECT")
+    lres = win32gui.SendMessageTimeout(hwnd, msg, 0, 0, 0x0002, 1000)[1]
+    return [(hwnd, pythoncom.ObjectFromLresult(lres, pythoncom.IID_IDispatch, 0))]
+
+
+def adopt_stale_pane(swpid, url, frag):
+    """-> AdoptedPane when this SolidWorks still shows the page of a tab process that is gone, else None.
+    Other leftover pages (more than one crash) get a line saying they are inactive."""
+    import win32com.client
+    sys.path.insert(0, HERE)
+    import swx
+    st = read_json(TAB_STATE, {}) or {}
+    if not swpid or st.get("sw_pid") != swpid or not st.get("pid") or \
+            (st["pid"] != os.getpid() and swx.pid_alive(st["pid"])):      # its process still drives it
+        return None
+    mine = []
+    for h, d in pane_pages(swpid):
+        try:
+            u = str(win32com.client.dynamic.Dispatch(d).URL)
+        except Exception:
+            continue
+        if u.lower().replace("\\", "/").split("?")[0].split("#")[0].endswith("/.solidworks-api/swpanel/panel.html"):
+            mine.append((h, d))
+    if not mine:
+        return None
+    for h, d in mine[1:]:
+        try:
+            win32com.client.dynamic.Dispatch(d).body.innerHTML = (
+                '<div style="padding:16px;color:#a1a9b6;font:13px Segoe UI">'
+                'לשונית ישנה ולא פעילה - היא תיעלם כשתפתח את סולידוורקס מחדש. השתמש בלשונית הפעילה.<br><br>'
+                'An old, inactive tab: it goes away when SolidWorks restarts. Use the active one.</div>')
+        except Exception:
+            pass
+    h, d = mine[0]
+    token = str(int(time.time()))
+    win32com.client.dynamic.Dispatch(d).parentWindow.location.href = f"{url}?t={token}#{frag}"   # fresh page
+    t0 = time.time()
+    while time.time() - t0 < 15:
+        time.sleep(0.2)
+        try:
+            nd = win32com.client.dynamic.Dispatch(pane_pages_of(h)[0][1])
+            if token in str(nd.URL) and str(nd.readyState) == "complete":
+                return AdoptedPane(h, url)
+        except Exception:
+            pass
+    log("take-over: the old tab page did not reload in 15 s")
+    return None
+
+
 def run(clear_stop=True):
     import pythoncom
     import win32com.client
@@ -1326,16 +2041,25 @@ def run(clear_stop=True):
         log(f"refused: SolidWorks {rev}, need {REQUIRE}*")
         return "refused"
     t0 = time.time()
-    tp = sw.CreateTaskpaneView2(icon, "Claude")
-    ctl = tp.AddControl("Shell.Explorer.2", "")
     # the page reads its language from the #fragment (IE11 in edge mode has no execScript to push it later)
     st = read_json(SETTINGS, {}) or {}
     frag = ui_lang(st) + ("" if st.get("intro_seen") else "-intro")      # "-intro": show the short tour, once
-    ctl.Navigate2("file:///" + os.path.join(PANEL, "panel.html").replace("\\", "/") + "#" + frag)
-    while ctl.ReadyState != 4 and time.time() - t0 < 15:
-        time.sleep(0.05)
-    _get(tp, "ShowView")
-    log(f"tab ready in {time.time() - t0:.2f} s, rev={rev}, claude={find_claude()}")
+    url = "file:///" + os.path.join(PANEL, "panel.html").replace("\\", "/")
+    tp, ctl, swpid = None, None, sw_pid(sw)
+    try:
+        ctl = adopt_stale_pane(swpid, url, frag)
+    except Exception as e:
+        log(f"take-over of an old tab failed: {e!r}"[:200])
+    if ctl is None:
+        tp = sw.CreateTaskpaneView2(icon, "Claude")
+        ctl = tp.AddControl("Shell.Explorer.2", "")
+        ctl.Navigate2(url + "#" + frag)
+        while ctl.ReadyState != 4 and time.time() - t0 < 15:
+            time.sleep(0.05)
+        _get(tp, "ShowView")
+    write_json(TAB_STATE, {"pid": os.getpid(), "sw_pid": swpid, "adopted": tp is None})
+    log(f"tab ready in {time.time() - t0:.2f} s, rev={rev}, claude={find_claude()}"
+        + (" (took over the tab of an ended process: no second icon)" if tp is None else ""))
     br = None
     try:
         br = Bridge(sw, ctl)
@@ -1343,21 +2067,31 @@ def run(clear_stop=True):
     except Exception as e:  # SolidWorks closed or the tab was removed
         log(f"loop ended: {e!r}"[:300])
     finally:
+        if br:
+            br.alive = False
         if br and br.claude:
             br.claude.kill()
         if br and br.mgr:
             br.mgr.stop_all()
         try:
-            _get(tp, "DeleteView")
+            if tp is not None:
+                _get(tp, "DeleteView")
+                os.remove(TAB_STATE)        # nothing left behind for the next start to take over
         except Exception:
             pass
         log("stopped")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "stop":
+    mode = sys.argv[1] if len(sys.argv) > 1 else "run"
+    if mode == "stop":
         open(STOP, "w").close()
-    elif len(sys.argv) > 1 and sys.argv[1] == "watch":
+    elif mode == "watch":                   # Windows sign-in shortcut / install_panel.py: the supervisor
+        crash_log("supervisor")
+        supervise()
+    elif mode == "watch-child":
+        crash_log("watcher")
         watch()
     else:
+        crash_log("tab")
         run()

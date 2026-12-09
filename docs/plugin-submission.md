@@ -3,7 +3,7 @@
 The plugin lives in `plugins/solsmith/` and is built from `skill/solidworks-api/` by `tools/build_plugin.py`
 (never edit `plugins/solsmith/skills/` by hand; `tests/test_plugin.py` fails when it drifts). The repository root
 also holds `.claude-plugin/marketplace.json`, so the plugin installs today without the directory:
-`/plugin install solsmith --marketplace YanirBarHazan/Claude-solidworks-pro`.
+`/plugin install solsmith --marketplace YanirBarHazan/solsmith`.
 
 Sources (read 2026-12-08): [submit](https://claude.com/docs/plugins/submit),
 [pre-submission checklist](https://claude.com/docs/plugins/pre-submission-checklist),

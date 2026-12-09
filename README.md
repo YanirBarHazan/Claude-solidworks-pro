@@ -34,6 +34,13 @@ A **skill for [Claude Code](https://claude.com/claude-code)** that turns Claude 
 - **Built for real, big assemblies.** Field-tested on a 770-component structure on SolidWorks 2019: a design change plus a full re-check in minutes, not hours ([measurements](skill/solidworks-api/references/assemblies.md)). Each call to SolidWorks takes 0.15 ms instead of ~15 ms, about 100x faster than plain scripting ([details](docs/changelog/2026-11-18-v2.2.md)).
 - **From idea to factory floor.** Production drawings with BOM and balloons, PDF / DXF, print-ready STL and sliced Bambu Studio projects.
 
+## Claude inside SolidWorks
+
+<p align="center">
+  <img src="assets/images/solidworks-panel.png" width="820" alt="The Claude tab docked in the SolidWorks Task Pane next to a parametric flange: plan, approve card, and a verified result">
+  <br><sub>The Claude tab in the Task Pane: describe, approve, and get a verified result. Hebrew or English. (Panel shown with a sample conversation.)</sub>
+</p>
+
 ## What it can do
 
 | | |
@@ -85,7 +92,7 @@ SolidWorks' API is huge and full of traps. The skill packages every trap that br
 
 1. Press **Windows key + R**, paste this line, press **Enter**:
    ```
-   powershell -ExecutionPolicy Bypass -NoExit -c "irm https://raw.githubusercontent.com/YanirBarHazan/Claude-solidworks-pro/main/install.ps1 | iex"
+   powershell -ExecutionPolicy Bypass -NoExit -c "irm https://raw.githubusercontent.com/YanirBarHazan/solsmith/main/install.ps1 | iex"
    ```
    *Or:* **Code → Download ZIP** on this page, extract it, double-click **`install.cmd`**.
    On a work computer, read [Permissions and what it changes on your PC](#permissions-and-what-it-changes-on-your-pc) first: it has a line that installs a fixed, reviewed version.
@@ -102,14 +109,15 @@ Using Claude Code outside SolidWorks works too: the skill is in `%USERPROFILE%\.
 
 ## Permissions and what it changes on your PC
 
-Read this before installing on a work computer.
+Read this before installing on a work computer. For IT and security reviews: [docs/security](docs/security/README.md)
+(what leaves the PC, controls, a company policy file, verified installs, questionnaire answers).
 
 **What Claude may do in the tab without asking.** The Claude tab runs Claude Code in the background with these
 permissions, so it does not stop for a click on every step:
 
 - read, write and edit files (`Read`, `Write`, `Edit`, `Glob`, `Grep`) in the save folder you chose and in the
   tab's own working folder;
-- run `python` / `py`, plus `ls`, `dir`, `mkdir`, `copy`, `cp` and `tasklist`.
+- run `python` / `py`, plus `ls`, `dir`, `mkdir` and `tasklist` (no PowerShell).
 
 Running Python is the one that matters: Python can do anything your Windows user can do. In practice, **Claude in
 the tab can run any code on this PC without asking you first.** That is what lets it build and measure in
@@ -138,10 +146,10 @@ the tab and removes the sign-in shortcut), then delete the two folders above.
 install exactly the version you (or your IT) reviewed, pin a release:
 
 ```
-powershell -ExecutionPolicy Bypass -NoExit -c "$env:SW_INSTALL_REF='v2.7.0'; irm https://raw.githubusercontent.com/YanirBarHazan/Claude-solidworks-pro/v2.7.0/install.ps1 | iex"
+powershell -ExecutionPolicy Bypass -NoExit -c "$env:SW_INSTALL_REF='v2.7.0'; irm https://raw.githubusercontent.com/YanirBarHazan/solsmith/v2.7.0/install.ps1 | iex"
 ```
 
-Or download `install.ps1` from the [releases page](https://github.com/YanirBarHazan/Claude-solidworks-pro/releases),
+Or download `install.ps1` from the [releases page](https://github.com/YanirBarHazan/solsmith/releases),
 read it, and run `powershell -ExecutionPolicy Bypass -File install.ps1 -Ref v2.7.0`. `-Ref` takes a release tag,
 a branch or a commit.
 

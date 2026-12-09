@@ -24,8 +24,39 @@ def test_newer():
 
 
 def test_latest_prefers_a_published_release():
-    info = u.latest(fake({"tag_name": "v2.5.0", "html_url": "https://x/r", "body": "notes"}, "2.6.0"))
+    info = u.latest(fake({"tag_name": "v2.5.0", "html_url": "https://x/r", "body": "notes"}, "2.5.0"))
     assert info == {"version": "2.5.0", "ref": "v2.5.0", "url": "https://x/r", "notes": "notes"}
+
+
+def test_main_newer_than_the_last_release_is_offered():
+    # 2026-12-09: main had moved on (new panel) while the last release stayed v2.7.0 - nothing was offered
+    info = u.latest(fake({"tag_name": "v2.7.0"}, "2.8.0"))
+    assert info["version"] == "2.8.0" and info["ref"] == "main"
+
+
+def commits_fake(head, status, main="2.7.0"):
+    def fetch(url):
+        if url == u.SKILL_COMMITS:
+            return json.dumps([{"sha": head, "commit": {"committer": {"date": "2026-12-09T10:00:00Z"},
+                                                        "message": "Panel redesign"}}])
+        if url.startswith(u.COMPARE.split("{")[0]):
+            return json.dumps({"status": status})
+        if url == u.RELEASES:
+            return json.dumps({"tag_name": "v2.7.0"})
+        return main
+    return fetch
+
+
+def test_install_from_main_sees_a_merge_without_a_version_bump(tmp_path):
+    st = str(tmp_path / "update.json")
+    inst = {"ref": "main", "sha": "aaaaaaa1111"}
+    info = u.check("2.7.0", st, commits_fake("bbbbbbb2222", "ahead"), now=1, installed=inst)
+    assert info["ref"] == "main" and info["commit"] == "bbbbbbb" and "2026-12-09" in info["version"]
+    assert u.check("2.7.0", st, commits_fake("aaaaaaa1111", "identical"), now=2 * u.DAY, installed=inst) is None
+    assert u.check("2.7.0", st, commits_fake("ccccccc", "behind"), now=4 * u.DAY, installed=inst) is None
+    pinned = {"ref": "v2.7.0", "sha": "aaaaaaa1111"}                # a pinned release follows releases only
+    assert u.check("2.7.0", st, commits_fake("bbbbbbb2222", "ahead"), now=6 * u.DAY, installed=pinned) is None
+    assert u.check("2.7.0", st, commits_fake("bbbbbbb2222", "ahead"), now=8 * u.DAY, installed={}) is None
 
 
 def test_latest_skips_drafts_and_falls_back_to_main():
@@ -51,3 +82,15 @@ def test_update_command_is_pinned_and_safe():
     for bad in ("v2.5'; rm -rf /", "main; calc", "$(x)"):
         with pytest.raises(ValueError):
             u.update_command(bad)
+
+
+def test_summary_takes_the_first_points_as_plain_lines():
+    notes = ("# What's new\n\nIntro line.\n- **Faster tab.** Replies start sooner.\n"
+             "- See [the guide](https://x/y) for `setup`.\n* third\n- fourth\n- fifth\n")
+    assert u.summary(notes) == ["Faster tab. Replies start sooner.", "See the guide for setup.", "third", "fourth"]
+    assert u.summary("") == [] and u.summary(None) == []
+    assert u.summary("- " + "x" * 300, width=50)[0].endswith("…")
+
+
+def test_compare_url_shows_the_code_between_versions():
+    assert u.compare_url("2.7.0", "v2.8.0").endswith("/compare/v2.7.0...v2.8.0")

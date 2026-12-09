@@ -36,6 +36,13 @@
 - **בנוי להרכבות גדולות ואמיתיות.** נבדק בשטח על מבנה של 770 רכיבים בסולידוורקס 2019: שינוי תכנון כולל בדיקה מלאה בדקות, לא בשעות ([מדידות](skill/solidworks-api/references/assemblies.md)). כל קריאה לסולידוורקס לוקחת 0.15 מילישנייה במקום כ-15, בערך פי 100 מסקריפט רגיל ([פירוט](docs/he/changelog/2026-11-18-v2.2.md)).
 - **מהרעיון ועד רצפת הייצור.** שרטוטי ייצור עם BOM ובלונים, קבצי PDF ו-DXF, קבצי STL ופרויקטים חתוכים בבמבו סטודיו.
 
+## קלוד בתוך סולידוורקס
+
+<p align="center">
+  <img src="assets/images/solidworks-panel.png" width="820" alt="לשונית קלוד בחלונית המשימות של סולידוורקס, ליד פלאנג' פרמטרי: תוכנית, אישור ותוצאה שנבדקה">
+  <br><sub>לשונית קלוד בחלונית המשימות: מתארים, מאשרים ומקבלים תוצאה בדוקה. בעברית או באנגלית. (החלונית מוצגת עם שיחה לדוגמה.)</sub>
+</p>
+
 ## מה זה יודע לעשות
 
 - **חלקים פרמטריים:** כל מידה קשורה למשתנה עם שם וניתנת לעריכה ביד. חורי Hole Wizard, פטרנים, מירור וחומרי סולידוורקס.
@@ -91,7 +98,7 @@ flowchart LR
 </div>
 
 ```
-powershell -ExecutionPolicy Bypass -NoExit -c "irm https://raw.githubusercontent.com/YanirBarHazan/Claude-solidworks-pro/main/install.ps1 | iex"
+powershell -ExecutionPolicy Bypass -NoExit -c "irm https://raw.githubusercontent.com/YanirBarHazan/solsmith/main/install.ps1 | iex"
 ```
 
 <div dir="rtl">
@@ -148,12 +155,12 @@ powershell -ExecutionPolicy Bypass -NoExit -c "irm https://raw.githubusercontent
 </div>
 
 ```
-powershell -ExecutionPolicy Bypass -NoExit -c "$env:SW_INSTALL_REF='v2.7.0'; irm https://raw.githubusercontent.com/YanirBarHazan/Claude-solidworks-pro/v2.7.0/install.ps1 | iex"
+powershell -ExecutionPolicy Bypass -NoExit -c "$env:SW_INSTALL_REF='v2.7.0'; irm https://raw.githubusercontent.com/YanirBarHazan/solsmith/v2.7.0/install.ps1 | iex"
 ```
 
 <div dir="rtl">
 
-או מורידים את `install.ps1` מ[עמוד הגרסאות](https://github.com/YanirBarHazan/Claude-solidworks-pro/releases),
+או מורידים את `install.ps1` מ[עמוד הגרסאות](https://github.com/YanirBarHazan/solsmith/releases),
 קוראים אותו ומריצים `powershell -ExecutionPolicy Bypass -File install.ps1 -Ref v2.7.0`. ‏`-Ref` מקבל תגית גרסה,
 ענף או commit.
 

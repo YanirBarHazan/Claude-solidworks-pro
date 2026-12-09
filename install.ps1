@@ -1,7 +1,7 @@
 # Claude x SolidWorks - install or update everything in one run (no admin rights).
 #
 # Easiest: Windows key + R, paste, Enter:
-#   powershell -ExecutionPolicy Bypass -NoExit -c "irm https://raw.githubusercontent.com/YanirBarHazan/Claude-solidworks-pro/main/install.ps1 | iex"
+#   powershell -ExecutionPolicy Bypass -NoExit -c "irm https://raw.githubusercontent.com/YanirBarHazan/solsmith/main/install.ps1 | iex"
 # Or: download the repository ZIP, extract it, double-click install.cmd.
 #
 # Steps (each prints one line):
@@ -14,7 +14,7 @@
 # Re-run it any time to update.
 #
 # Pinned to one version (recommended at work - you install exactly the code you read):
-#   $env:SW_INSTALL_REF = "v2.7.0"; irm https://raw.githubusercontent.com/YanirBarHazan/Claude-solidworks-pro/v2.7.0/install.ps1 | iex
+#   $env:SW_INSTALL_REF = "v2.7.0"; irm https://raw.githubusercontent.com/YanirBarHazan/solsmith/v2.7.0/install.ps1 | iex
 # or download this file, read it, then:  powershell -ExecutionPolicy Bypass -File install.ps1 -Ref v2.7.0
 # -Ref takes a release tag, a branch or a commit. Default: $env:SW_INSTALL_REF, else main (the latest).
 # Everything this changes on the PC is listed in README.md, section "What it changes on your PC".
@@ -28,7 +28,7 @@ if ($Branch) { $Ref = $Branch }
 
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$repo = "YanirBarHazan/Claude-solidworks-pro"
+$repo = "YanirBarHazan/solsmith"
 $linkedin = "https://www.linkedin.com/in/yanir-hazan"
 
 function Step($ok, $text) {
@@ -110,6 +110,16 @@ if (-not $same) {
     }
     New-Item -ItemType Directory -Force (Split-Path $SkillDir) | Out-Null
     Copy-Item $src $SkillDir -Recurse
+}
+# which commit this copy came from: the tab's update check offers a newer main even when VERSION was not raised
+if (-not $same -and -not ($PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot "skill\solidworks-api\SKILL.md")))) {
+    $sha = ""
+    try {
+        $sha = (Invoke-RestMethod -UseBasicParsing -Headers @{ Accept = "application/vnd.github.sha" } `
+            "https://api.github.com/repos/$repo/commits/$Ref").ToString().Trim()
+    } catch { }
+    @{ ref = $Ref; sha = $sha; time = (Get-Date -Format "yyyy-MM-dd HH:mm") } | ConvertTo-Json |
+        Set-Content -Encoding UTF8 (Join-Path $SkillDir "INSTALLED_REF.json")
 }
 $ver = (Get-Content (Join-Path $SkillDir "VERSION") -ErrorAction SilentlyContinue | Select-Object -First 1)
 Step $true "skill $ver -> $SkillDir"

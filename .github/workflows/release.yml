@@ -1,0 +1,40 @@
+name: release
+
+# A tag v* -> a ZIP of the release, SHA256SUMS.txt and a signed build-provenance attestation (Sigstore), attached to
+# the GitHub release. IT can check a download came from this repository's workflow, unchanged:
+#   gh attestation verify claude-solidworks-<tag>.zip --repo YanirBarHazan/solsmith
+#   Get-FileHash claude-solidworks-<tag>.zip -Algorithm SHA256   (compare with SHA256SUMS.txt)
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write        # attach the files to the release
+  id-token: write        # Sigstore signing of the attestation
+  attestations: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pytest mcp pynacl && python -m pytest tests -q
+      - name: Build the ZIP
+        run: |
+          name="claude-solidworks-${GITHUB_REF_NAME}"
+          mkdir -p "out/$name"
+          cp -r skill install.ps1 install.cmd update.ps1 README.md README.he.md LICENSE SECURITY.md docs "out/$name/"
+          (cd out && zip -qr "$name.zip" "$name")
+          (cd out && sha256sum "$name.zip" > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: out/claude-solidworks-*.zip
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes ""
+          gh release upload "$GITHUB_REF_NAME" out/*.zip out/SHA256SUMS.txt --clobber

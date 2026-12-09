@@ -134,15 +134,29 @@ AGENT_LINE = re.compile(r"^\s*\[\[AGENT\s+([^\]]+)\]\]\s*(.+)$")
 IMAGE_LINE = re.compile(r"\[\[IMAGE\s+(.+?)\]\]")
 
 
+MODELS = ("haiku", "sonnet", "opus")
+
+
 def parse_agents(text):
-    """Lines `[[AGENT name]] task` hand a sub-task to a background agent. -> (text without them, [(name, task)])."""
+    """Lines `[[AGENT name]] task` hand a sub-task to a background agent; options after `|` in the brackets:
+    `[[AGENT frame | after: base, lid | model: haiku]]` (after = agents that must finish first; model = haiku /
+    sonnet / opus). -> (text without them, [(name, task, {"after": [...], "model": str|None})])."""
     keep, agents = [], []
     for line in (text or "").split("\n"):
         m = AGENT_LINE.match(line)
-        if m:
-            agents.append((m.group(1).strip(), m.group(2).strip()))
-        else:
+        if not m:
             keep.append(line)
+            continue
+        head = [x.strip() for x in m.group(1).split("|")]
+        opts = {"after": [], "model": None}
+        for o in head[1:]:
+            k, _, v = o.partition(":") if ":" in o else o.partition("=")
+            k, v = k.strip().lower(), v.strip()
+            if k == "after":
+                opts["after"] = [x.strip() for x in v.split(",") if x.strip()]
+            elif k == "model" and v.lower() in MODELS:
+                opts["model"] = v.lower()
+        agents.append((head[0], m.group(2).strip(), opts))
     return "\n".join(keep).strip(), agents
 
 

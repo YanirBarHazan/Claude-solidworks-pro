@@ -22,7 +22,7 @@ flowchart TD
 Press **Windows key + R**, paste this line, press **Enter**:
 
 ```
-powershell -ExecutionPolicy Bypass -NoExit -c "irm https://raw.githubusercontent.com/YanirBarHazan/Claude-solidworks-pro/main/install.ps1 | iex"
+powershell -ExecutionPolicy Bypass -NoExit -c "irm https://raw.githubusercontent.com/YanirBarHazan/solsmith/main/install.ps1 | iex"
 ```
 
 Or: on the GitHub page **Code → Download ZIP**, extract it, double-click **`install.cmd`**.
