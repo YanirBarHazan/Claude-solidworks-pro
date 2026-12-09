@@ -343,6 +343,27 @@ def test_asm_check_reports_hold_mates_and_interference(worker, monkeypatch):
     assert len(r["assemblies"][0]["fixed_names"]) == 14
 
 
+def test_asm_check_motion_turns_the_driver_and_says_when_not_checked(worker, monkeypatch):
+    calls = {}
+
+    def motion(sw, doc, driver, follow, **k):
+        calls.update(driver=driver, follow=follow, **k)
+        return {"ok": False, "rows": [], "problems": ["at 15 deg: driver turned 0.00 deg of the 15 asked"]}
+    fake = types.SimpleNamespace(
+        check_held=lambda doc, log, raise_on_fail: [],
+        mate_errors=lambda doc: [],
+        parse_motion=lambda spec: ("SUN-1", {"CARRIER-1": 0.2}),
+        motion_check=motion)
+    monkeypatch.setitem(sys.modules, "asmtools", fake)
+    monkeypatch.setattr(worker.mod, "T", lambda o, iface: o)
+    worker.w.sw.ActiveDoc = FakeAsm()
+    r = worker.swx.call("asm_check", [])["result"]
+    assert r["motion"].startswith("not checked")
+    r = worker.swx.call("asm_check", ["--motion", "SUN-1:CARRIER-1=0.2", "--angles", "10,20"])["result"]
+    assert r["motion"]["ok"] is False and calls["driver"] == "SUN-1"
+    assert calls["angles"] == (10.0, 20.0) and calls["axis"] == (0, 0, 1) and calls["interference"] is False
+
+
 def test_asm_check_refuses_a_part(worker, monkeypatch):
     monkeypatch.setattr(worker.mod, "T", lambda o, iface: o)
     worker.w.sw.ActiveDoc = types.SimpleNamespace(GetType=lambda: 1, GetTitle=lambda: "P.SLDPRT")

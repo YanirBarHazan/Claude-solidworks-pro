@@ -169,13 +169,13 @@ def _sel(doc, name, typ, append, mark):
         raise RuntimeError(f"select failed: {name} ({typ})")
 
 
-def _mate(doc, kind, align, ents, flip=False, dist=0.0, lock=False):
-    """ents: [(name, type)] selected with mark 1 (pitfall 18/31: marks matter for mates)."""
+def _mate(doc, kind, align, ents, flip=False, dist=0.0, lock=False, ratio=(0, 0)):
+    """ents: [(name, type)] selected with mark 1 (pitfall 18/31: marks matter for mates). ratio: gear mates only."""
     asm = T(doc, "IAssemblyDoc")
     doc.ClearSelection2(True)
     for k, (n, t) in enumerate(ents):
         _sel(doc, n, t, k > 0, 1)
-    r = asm.AddMate5(kind, align, flip, dist * MM, dist * MM, dist * MM, 0, 0, 0, 0, 0, False, lock, 0)
+    r = asm.AddMate5(kind, align, flip, dist * MM, dist * MM, dist * MM, ratio[0], ratio[1], 0, 0, 0, False, lock, 0)
     mate, err = (r if isinstance(r, tuple) else (r, None))
     doc.ClearSelection2(True)
     if mate is None:
@@ -191,6 +191,173 @@ def mate_concentric(doc, a, b, align=None, lock=True):
 def mate_coincident(doc, a, b, align=None, dist=0.0):
     kind = C.swMateCOINCIDENT if not dist else C.swMateDISTANCE
     return _mate(doc, kind, C.swMateAlignALIGNED if align is None else align, [a, b], dist=dist)
+
+
+def mate_gear(doc, a, b, teeth_a, teeth_b, reverse=False):
+    """Gear mate: a, b = the two gears' axes ('AX_GEAR@SUN-1@BOX', 'AXIS') or cylindrical faces. Ratio teeth_a :
+    teeth_b. External pair (sun-planet): the gears turn opposite ways; internal pair (planet-ring): the same way -
+    if the motion check shows the wrong sense, flip `reverse`. A gear mate only couples rotation: every gear still
+    needs its concentric mate, and must NOT be locked by plane / angle mates (it would not turn at all).
+    Prove it with motion_check() - a gear mate in the tree is not proof that the gears turn."""
+    return _mate(doc, C.swMateGEAR, C.swMateAlignALIGNED, [a, b], flip=reverse, ratio=(teeth_a, teeth_b))
+
+
+def planetary_ratios(z_sun, z_planet, z_ring, fixed="ring"):
+    """Expected rotation of each member per 1 turn of the input (Willis), for motion_check. fixed="ring": input
+    sun -> {"carrier": Zs/(Zs+Zr), "planet": absolute spin of a planet}. Checks the meshing conditions too:
+    Zr = Zs + 2 Zp, and (Zs + Zr) / n_planets whole (the caller checks the second with its planet count)."""
+    if z_ring != z_sun + 2 * z_planet:
+        raise ValueError(f"teeth do not mesh: Zr {z_ring} != Zs + 2 Zp = {z_sun + 2 * z_planet}")
+    if fixed != "ring":
+        raise ValueError("only a fixed ring is handled")
+    carrier = z_sun / (z_sun + z_ring)
+    planet = carrier * (1 - z_ring / z_planet)        # (wr - wc)/(wp - wc) = Zp/Zr with wr = 0
+    return {"carrier": carrier, "planet": planet}
+
+
+def parse_motion(spec):
+    """'SUN-1:CARRIER-1=0.2,PLANET-1=-0.333,RING-1=0' -> ("SUN-1", {"CARRIER-1": 0.2, ...}). A follower without
+    '=ratio' only has to move (None). Ratio = follower angle / driver angle, signed (+ same sense)."""
+    if ":" not in spec:
+        raise ValueError("--motion DRIVER:FOLLOWER=RATIO,... (component names as in the tree, e.g. SUN-1)")
+    driver, rest = spec.split(":", 1)
+    follow = {}
+    for item in filter(None, (x.strip() for x in rest.split(","))):
+        name, _, r = item.partition("=")
+        follow[name.strip()] = float(r) if r.strip() else None
+    return driver.strip(), follow
+
+
+def _rodrigues(v, axis, ang):
+    import math
+    c, s = math.cos(ang), math.sin(ang)
+    k = axis
+    dot = sum(a * b for a, b in zip(k, v))
+    cr = (k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0])
+    return [v[i] * c + cr[i] * s + k[i] * dot * (1 - c) for i in range(3)]
+
+
+def _unit(v):
+    n = sum(x * x for x in v) ** 0.5
+    return [x / n for x in v]
+
+
+def rotated(data, axis, center_mm, deg):
+    """A Transform2.ArrayData (rows = the component's X, Y, Z axes in assembly coordinates, then the origin in m)
+    turned by deg about the assembly line through center_mm along axis. Pure math."""
+    import math
+    k, ang = _unit(axis), math.radians(deg)
+    rows = [_rodrigues(list(data[3 * i:3 * i + 3]), k, ang) for i in range(3)]
+    c = [x * MM for x in center_mm]
+    o = _rodrigues([data[9 + i] - c[i] for i in range(3)], k, ang)
+    return [v for r in rows for v in r] + [o[i] + c[i] for i in range(3)] + list(data[12:16] or [1, 0, 0, 0])
+
+
+def spin(data, axis):
+    """Angle (deg, -180..180) of the component's axis that is most square to `axis`, measured about `axis`: compare
+    two of these to get how far a part turned (a planet's own spin too, its axis stays parallel)."""
+    import math
+    k = _unit(axis)
+    rows = [list(data[3 * i:3 * i + 3]) for i in range(3)]
+    r = min(rows, key=lambda v: abs(sum(a * b for a, b in zip(v, k))))
+    d = sum(a * b for a, b in zip(r, k))
+    u = [r[i] - d * k[i] for i in range(3)]
+    # a fixed reference square to k: the assembly axis least aligned with k
+    ref = min(([1, 0, 0], [0, 1, 0], [0, 0, 1]), key=lambda e: abs(sum(a * b for a, b in zip(e, k))))
+    d = sum(a * b for a, b in zip(ref, k))
+    e1 = _unit([ref[i] - d * k[i] for i in range(3)])
+    e2 = [k[1] * e1[2] - k[2] * e1[1], k[2] * e1[0] - k[0] * e1[2], k[0] * e1[1] - k[1] * e1[0]]
+    return math.degrees(math.atan2(sum(a * b for a, b in zip(u, e2)), sum(a * b for a, b in zip(u, e1))))
+
+
+def _delta(a, b):
+    d = (b - a + 180.0) % 360.0 - 180.0
+    return d
+
+
+def judge_motion(driver_turned, followers, expected, tol=0.02):
+    """Pure: driver_turned = (asked deg, measured deg); followers {name: measured deg}; expected {name: ratio or
+    None}. -> list of problems (empty = the mechanism moves as designed)."""
+    asked, got = driver_turned
+    probs = []
+    if abs(got - asked) > max(0.05, abs(asked) * tol):
+        probs.append(f"driver turned {got:.2f} deg of the {asked:g} asked - it is locked or blocked "
+                     "(plane / angle mates on a part that should turn?)")
+        return probs
+    for name, ratio in expected.items():
+        m = followers.get(name)
+        if m is None:
+            probs.append(f"{name}: not in the assembly")
+            continue
+        if ratio is None:
+            if abs(m) < 0.05:
+                probs.append(f"{name} did not move (expected to move)")
+            continue
+        want = ratio * got
+        if abs(m - want) > max(0.05, abs(want) * tol):
+            probs.append(f"{name} turned {m:.2f} deg, expected {want:.2f} (ratio {ratio:g})")
+    return probs
+
+
+def motion_check(sw, doc, driver, expected, axis=(0, 0, 1), center_mm=(0, 0, 0), angles=(15.0, 40.0),
+                 interference=False, tol=0.02, designed=()):
+    """Definition of done for a mechanism: turn `driver` (a component name, e.g. "SUN-1") about the assembly line
+    (center_mm, axis) by each angle, let the mates solve (SetTransformAndSolve2 = the user dragging it), and check
+    that every follower turned by ratio x the driver (expected {name: ratio | None = must move | 0 = must stay}).
+    With interference=True also lists the interfering pairs at the start and at every angle (a gear that clears at
+    0 deg can still hit at 7 deg); designed = pairs that may overlap ("PIN-1 / HUB-1", names sorted). The driver is put back where it was. -> {"ok", "rows", "problems"}."""
+    asm = T(doc, "IAssemblyDoc")
+    comps = {T(c, "IComponent2").Name2: T(c, "IComponent2") for c in (asm.GetComponents(False) or [])}
+    if driver not in comps:
+        raise RuntimeError(f"motion_check: no component {driver} (have {sorted(comps)[:12]})")
+    drv = comps[driver]
+    mu = T(sw.GetMathUtility(), "IMathUtility")
+
+    def data(c):
+        return list(T(c.Transform2, "IMathTransform").ArrayData)
+
+    def move(arr):
+        xf = mu.CreateTransform(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, arr))
+        ok = drv.SetTransformAndSolve2(xf)
+        doc.GraphicsRedraw2()
+        return ok
+
+    def itf():
+        pairs = {}
+        for names, vol in interferences(asm):
+            pairs[names] = pairs.get(names, 0.0) + vol
+        return {" / ".join(sorted(n)): round(v, 2) for n, v in pairs.items()}
+
+    start = data(drv)
+    s0 = {n: spin(data(c), axis) for n, c in comps.items() if n in expected or n == driver}
+    rows, problems = [], []
+    if interference:
+        _step("interference at the start")
+        rows.append({"angle": 0.0, "interference": itf()})
+    try:
+        for k, ang in enumerate(angles):
+            _step(f"turn {driver} {ang:g} deg", k + 1, len(angles))
+            move(rotated(start, axis, center_mm, ang))
+            turned = _delta(s0[driver], spin(data(drv), axis))
+            fol = {n: _delta(s0[n], spin(data(comps[n]), axis)) for n in expected if n in comps}
+            row = {"angle": ang, "driver": round(turned, 3), "followers": {n: round(v, 3) for n, v in fol.items()}}
+            probs = judge_motion((ang, turned), fol, expected, tol)
+            if interference:
+                row["interference"] = itf()
+            row["problems"] = probs
+            problems += [f"at {ang:g} deg: {p}" for p in probs]
+            rows.append(row)
+    finally:
+        try:
+            move(start)
+        except Exception:
+            pass
+    ok_pairs = {" / ".join(sorted(p.split(" / "))) for p in designed}
+    for r in rows:
+        bad = {p: v for p, v in (r.get("interference") or {}).items() if p not in ok_pairs}
+        if bad:
+            problems.append(f"at {r['angle']:g} deg: interference {bad} mm3 - gear teeth must clear")
+    return {"ok": not problems, "rows": rows, "problems": problems}
 
 
 def mate_errors(doc):

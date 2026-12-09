@@ -154,3 +154,13 @@ negative (lean, offset, side). Found only because the verify step compares bbox 
 - **`IMeasure` arc + point**: `ArcOption = 0` for the centre (1 = nearest point, 2 = farthest).
 - **A closed SolidWorks looks exactly like a crash** in a log ("object disconnected", then "Operation
   unavailable"): ask the user before blaming the code.
+
+## Axes from default planes, and mechanisms that cannot move (2025, 2026-12-09, planetary gearbox)
+- Front = XY, Top = XZ, Right = YZ, so **Z axis = Top + Right**, X = Front + Top, Y = Front + Right. An agent
+  made "AX_Z" from Front + Right (= Y): the 48-tooth ring pattern turned 47 tooth spaces out of the part, the ring
+  stayed a solid Ø92 band, volume +13 % - and it was saved. `pb.axis(name, "z")` picks the pair and checks it.
+- Locking every component with three plane / distance mates makes a gearbox a statue: no warning, no mate error,
+  "fully defined". Moving parts need concentric + face mates only, plus gear mates (`asmtools.mate_gear`), and
+  `asm_check --motion` to prove it (verification.md 7).
+- A script with `sw.CloseDoc(...)` run by a background agent crashed SolidWorks mid-batch (2025): agents never close
+  documents.

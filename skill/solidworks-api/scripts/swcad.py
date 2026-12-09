@@ -363,6 +363,80 @@ class PartBuilder:
         self.link(self.own_dim(f), z_expr, absval=True)
         return name
 
+    # The two default planes whose intersection IS each axis (Front = XY, Top = XZ, Right = YZ). 2026-12-09: a ring
+    # gear's pattern axis built from Front + Right (= Y, not Z) threw 47 of 48 tooth spaces out of the part; the
+    # build saved anyway and the planets hit the ring. Use axis() - it checks the direction it got.
+    AXIS_PLANES = {"x": ("Front Plane", "Top Plane"), "y": ("Front Plane", "Right Plane"),
+                   "z": ("Top Plane", "Right Plane")}
+
+    def axis(self, name, along="z"):
+        """Reference axis through the origin along x / y / z, made from the right pair of default planes and
+        checked: raises when the axis SolidWorks made does not point along `along`."""
+        along = along.lower()
+        if self.declare(name, ["axis", along]):
+            return name
+        a, b = self.AXIS_PLANES[along]
+        self.doc.ClearSelection2(True)
+        self.feat(a).Select2(False, 0)
+        self.feat(b).Select2(True, 0)
+        if not self.doc.InsertAxis2(True):
+            raise RuntimeError(f"axis {name} not created")
+        self.doc.ClearSelection2(True)
+        f = self.last_feat()
+        f.Name = name
+        try:
+            p = list(T(f.GetSpecificFeature2(), "IRefAxis").GetRefAxisParams())
+            d = [p[3 + i] - p[i] for i in range(3)]
+            n = sum(x * x for x in d) ** 0.5
+            want = {"x": 0, "y": 1, "z": 2}[along]
+            if n > 0 and abs(abs(d[want]) / n - 1) > 1e-6:
+                raise RuntimeError(f"axis {name} points along {[round(x / n, 3) for x in d]}, not {along}")
+        except RuntimeError:
+            raise
+        except Exception as e:          # the read-back is a check; an old API without it must not stop the build
+            print(f"   axis {name}: direction not checked ({e})")
+        return name
+
+    def pattern_circular(self, name, features, axis, n, seed_delta=None, tol=0.01):
+        """Feature circular pattern, n equal instances over 360 deg about `axis` (an axis feature: use axis()).
+        Recipe live-proven 2026-12-09 (sun gear): axis mark 1, features mark 4, FeatureCircularPattern5. The count
+        is linked to `n`. seed_delta: the volume (mm3) ONE seed changed (negative for a cut) - then the pattern
+        must change the volume by (n-1) x seed_delta (+- tol), else it raises: instances that fall outside the
+        body (wrong axis) or merge into each other are caught here, not in the assembly."""
+        if self.declare(name, ["cpattern", list(features), axis, str(n)]):
+            return name
+        import math
+        doc = self.doc
+        nv = int(round(self.val(n)))
+        v0 = self.volume()
+        doc.ClearSelection2(True)
+        self.feat(axis).Select2(False, 1)
+        for fn in features:
+            self.feat(fn).Select2(True, 4)
+        f = doc.FeatureManager.FeatureCircularPattern5(nv, 2 * math.pi, False, "NULL", False, True, False, False,
+                                                       False, False, 1, 0, "NULL", False)
+        doc.ClearSelection2(True)
+        if f is None:
+            raise RuntimeError(f"{name}: circular pattern not created (axis mark 1, features mark 4)")
+        f = T(f, "IFeature")
+        f.Name = name
+        dd = f.GetFirstDisplayDimension()
+        linked = False
+        while dd is not None:
+            d = T(T(dd, "IDisplayDimension").GetDimension2(0), "IDimension")
+            if not linked and abs(d.SystemValue - nv) < 1e-9 and nv != 1:
+                self.link(d, n)
+                linked = True
+            dd = f.GetNextDisplayDimension(dd)
+        self.solve()
+        if seed_delta is not None:
+            got, want = self.volume() - v0, (nv - 1) * seed_delta
+            if abs(got - want) > max(0.5, abs(want) * tol):
+                raise RuntimeError(f"{name}: the pattern changed the volume by {got:.1f} mm3, expected {want:.1f} "
+                                   f"({nv - 1} x {seed_delta:.1f}) - instances outside the body or merged; "
+                                   f"check the axis")
+        return name
+
     def sketch(self, plane, name):
         return _Sketch(self, plane, name)
 

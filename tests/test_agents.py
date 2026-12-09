@@ -255,3 +255,22 @@ def test_tokens_and_the_report_show_them():
     msg = ag.results_message([{"name": "n", "state": "done", "s": 3, "task": "t", "text": "x", "images": [],
                                "need": None, "tokens": 6000}], "en")
     assert "6k tokens" in msg
+
+
+def test_an_agent_that_stopped_with_a_need_holds_its_assembly():
+    """2026-12-09: ring and carrier ended 'done' with [[NEED]] (nothing saved); the assembly started anyway."""
+    q, gate = queue.Queue(), threading.Event()
+    gate.set()
+    started = []
+
+    def launch(a):
+        started.append(a.name)
+        text = "Pattern failed twice. [[NEED]] how to make the holes?" if a.name == "ring" else "built"
+        return FakeProc(run_events(text), gate)
+    m = ag.AgentManager(launch, q, lang="en")
+    m.add_batch([("ring", "build the ring " + "x" * 400, {}), ("asm", "assemble", {"after": ["ring"]})])
+    done = [p for k, p in drain(q, lambda k, p: k == "agents_done") if k == "agents_done"][0]
+    st = {a["name"]: a["state"] for a in done}
+    assert started == ["ring"] and st["asm"] == "failed"
+    msg = ag.results_message(done, "en")
+    assert "## ring (stopped short, needs the user" in msg and "x" * 200 not in msg and " ..." in msg

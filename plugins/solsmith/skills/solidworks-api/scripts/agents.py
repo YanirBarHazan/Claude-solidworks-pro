@@ -29,6 +29,9 @@ RETRY_DELAY = 20      # seconds: a restarted worker needs ~20 s; an overloaded A
 FAULT = re.compile(r"worker restarted|worker not running: the Claude tab|ConnectionReset|connection (was )?"
                    r"(forcibly )?closed|RPC server is unavailable|-2147023174|-2147417848|overloaded|rate.?limit|"
                    r"API Error: (429|5\d\d)|stream error", re.I)
+# The main Claude wrote every task itself, and it stays in its conversation: echoing each one in full put ~8k
+# characters per batch into the resumed chat, re-read on every later call (2026-12-09: 11.5k-character report).
+TASK_ECHO = 160
 IMAGE = re.compile(r"\[\[IMAGE\s+(.+?)\]\]")
 NEED = re.compile(r"\[\[NEED\]\]\s*(.+)", re.S)
 
@@ -103,10 +106,10 @@ class AgentManager:
         by = {x.name: x for x in self.agents}
         for d in a.after:
             x = by.get(d)
-            if x is None or x.state == "done":
+            if x is None or (x.state == "done" and not x.need):
                 continue
-            if x.state in ("failed", "stopped"):
-                return d
+            if x.state in ("failed", "stopped", "done"):    # done with a [[NEED]] = stopped short (2026-12-09: an
+                return d                                    # assembly started on two parts that were never saved)
             return "wait"
         return "ready"
 
@@ -342,8 +345,10 @@ def results_message(agents, lang="he"):
         "The agents have finished. Check each result with a measurement, bring them together and report to me:"
     lines = [head]
     for a in agents:
-        lines.append(f"\n## {a['name']} ({a['state']}, {a['s']:.0f} s, {a.get('tokens', 0) // 1000}k tokens)\n"
-                     f"task: {a['task']}\n{a['text'] or '-'}")
+        state = "stopped short, needs the user" if a["state"] == "done" and a.get("need") else a["state"]
+        task = a["task"] if len(a["task"]) <= TASK_ECHO else a["task"][:TASK_ECHO].rstrip() + " ..."
+        lines.append(f"\n## {a['name']} ({state}, {a['s']:.0f} s, {a.get('tokens', 0) // 1000}k tokens)\n"
+                     f"task: {task}\n{a['text'] or '-'}")
         for p in a["images"]:
             lines.append(f"image: {p}")
         if a["need"]:

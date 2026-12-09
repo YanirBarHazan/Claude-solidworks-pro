@@ -487,6 +487,20 @@ class Worker:
                                "nothing in it changed - closing without saving is safe")
         else:
             out["interference"] = "not checked: add --interference (can take minutes on a big assembly)"
+        if "--motion" in rest:
+            spec = rest[rest.index("--motion") + 1]
+            driver, follow = asmtools.parse_motion(spec)
+            o = self._opts(rest, ("--axis", "--angles", "--center"))
+            axis = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}.get(o.get("--axis", "z").lower())
+            if axis is None:
+                axis = tuple(float(v) for v in o["--axis"].split(","))
+            angles = tuple(float(v) for v in o.get("--angles", "15,40").split(","))
+            center = tuple(float(v) for v in o.get("--center", "0,0,0").split(","))
+            out["motion"] = asmtools.motion_check(self.sw, doc, driver, follow, axis=axis, center_mm=center,
+                                                  angles=angles, interference="--interference" in rest)
+        else:
+            out["motion"] = ("not checked: a mechanism is done only after --motion DRIVER:FOLLOWER=RATIO,... "
+                             "shows the parts turn as designed")
         return out
 
     # ---------- pre-release check and BOM (read-only) ----------

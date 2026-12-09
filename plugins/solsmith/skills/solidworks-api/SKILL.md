@@ -157,7 +157,7 @@ the warnings before answering a complaint; a warning that repeats is a fix to th
 - `swpanel_worker.py` + `swx.py` - warm worker and its client: `card` (compact model summary + what changed since the last look - read it
   instead of re-reading the feature tree), `info` (document, selection with geometry in part
   and assembly coordinates, features, equations, size), `set NAME=VALUE [--selected]` (in place), `fillet`, `save`,
-  `run script.py [--timeout S]`, `asm_check [--interference]` (assembly health, read-only), `release_check`
+  `run script.py [--timeout S]`, `asm_check [--interference] [--motion ...]` (assembly health; --motion proves a mechanism turns), `release_check`
   (pre-release card), `bom` (BOM to Excel) - ~0.2 s each
   instead of a 2 s start-up per script (`references/panel.md`).
   `status` / `cancel` answer at once while a script runs: `cancel` (also the tab's Stop, a timeout - 600 s by
@@ -171,7 +171,7 @@ the warnings before answering a complaint; a warning that repeats is a fix to th
 - `paramfile.py` - the parameter text file (`NAME = value ; note`, groups, value sets, in-place rewrite).
 - `partsync.py` - manifests, hand-edit detection, three-way value decision, build / update decision. `filesafe.py` - backup and
   change detection for any file before it is overwritten.
-- `asmtools.py` - placement, mates on named planes, mate / transform checks, interference, linear patterns,
+- `asmtools.py` - placement, mates on named planes, gear mates, motion check, mate / transform checks, interference, linear patterns,
   `check_held` (the held-by-mates gate).
 - `patterns.py` - turns a placement list into seeds + linear patterns. `hygiene.py` - stale locks, stall detector.
 - `daylog.py` - the day log: recorder (started by `connect()`, nothing to call) and the one-page day report.
