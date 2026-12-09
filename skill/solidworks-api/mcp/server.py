@@ -272,15 +272,49 @@ def company_knowledge_status() -> str:
 
 @server.tool(name="company_knowledge_scan", annotations=CHANGE,
              description="Update the company knowledge index (only new or changed files are read). add_folder: a "
-                         "folder the user asked to include, indexed from now on. Reads files only; changes none.")
-async def company_knowledge_scan(add_folder: str | None = None) -> str:
+                         "folder the user asked to include, indexed from now on. solidworks=true also reads new / "
+                         "changed SolidWorks parts, assemblies and drawings through the running SolidWorks "
+                         "(read-only, no window; a few seconds per file - tell the user before a big first scan). "
+                         "Reads files only; changes none.")
+async def company_knowledge_scan(add_folder: str | None = None, solidworks: bool = False,
+                                 ctx: Context | None = None) -> str:
     k = _kb()
+    if add_folder:
+        await asyncio.to_thread(_kb_run, lambda: k.add_folder(add_folder))
+    if not solidworks:
+        return await asyncio.to_thread(_kb_run, lambda: json.dumps(k.scan(), ensure_ascii=False))
+    code = (f"import json, sys\nsys.path.insert(0, {KB_DIR!r})\nimport knowledge  # Pro licence check\n"
+            "import kb_sw\nprint(json.dumps(kb_sw.scan_with_solidworks(sw, step=step), ensure_ascii=False))\n")
+    return await run_script(code, label="company-knowledge-scan", timeout_s=0, ctx=ctx)
 
-    def go():
-        if add_folder:
-            k.add_folder(add_folder)
-        return json.dumps(k.scan(), ensure_ascii=False)
-    return await asyncio.to_thread(_kb_run, go)
+
+def _sz(v):
+    return [float(x) for x in v] if v else None
+
+
+@server.tool(name="company_parts_find", annotations=READ,
+             description="Find the company's SolidWorks parts / assemblies / drawings in the local index by fields: "
+                         "text (names, properties, notes), kind (part / assembly / drawing), material (contains), "
+                         "max_size / min_size [a, b, c] mm in any orientation. Before modelling a new part, look for "
+                         "an existing one. Each: file, part no, description, material, size, mass.")
+def company_parts_find(text: str | None = None, kind: str | None = None, material: str | None = None,
+                       max_size: list[float] | None = None, min_size: list[float] | None = None,
+                       limit: int = 20) -> str:
+    k = _kb()
+    return _kb_run(lambda: k.format_parts(k.find_parts(text=text, kind=kind, material=material,
+                                                       min_size=_sz(min_size), max_size=_sz(max_size),
+                                                       limit=max(1, min(limit, 100))), "SolidWorks files"))
+
+
+@server.tool(name="company_parts_similar", annotations=READ,
+             description="Company parts closest in shape (box sides, volume, area) to an indexed file (path) or to "
+                         "numbers (size [a, b, c] mm, volume mm3). distance 0 = same, 0.05 ~ 5 % apart. Use it to "
+                         "reuse an existing part instead of drawing a new one.")
+def company_parts_similar(path: str | None = None, size: list[float] | None = None, volume: float | None = None,
+                          limit: int = 8) -> str:
+    k = _kb()
+    return _kb_run(lambda: k.format_parts(k.similar(path=path, size=_sz(size), volume=volume,
+                                                    limit=max(1, min(limit, 50))), "Closest"))
 
 
 if __name__ == "__main__":

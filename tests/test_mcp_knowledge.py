@@ -12,7 +12,8 @@ sys.path.insert(0, os.path.join(ROOT, "skill", "solidworks-api", "mcp"))
 import server  # noqa: E402
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
-TOOLS = {"company_knowledge_search", "company_knowledge_get", "company_knowledge_status", "company_knowledge_scan"}
+TOOLS = {"company_knowledge_search", "company_knowledge_get", "company_knowledge_status", "company_knowledge_scan",
+         "company_parts_find", "company_parts_similar"}
 
 
 def test_tools_are_listed():
@@ -57,5 +58,23 @@ def test_real_engine_round_trip(tmp_path, monkeypatch):
     hit_id = int(out.split("[", 2)[1].split("]")[0])
     assert "5052" in server.company_knowledge_get(hit_id)
     assert "1 files" in server.company_knowledge_status()
+    assert "SolidWorks files: none" in server.company_parts_find(material="steel")
     with pytest.raises(ToolError, match="no item"):
         server.company_knowledge_get(999999)
+
+
+def test_solidworks_scan_goes_through_the_worker(tmp_path, monkeypatch):
+    (tmp_path / "knowledge.py").write_text("def add_folder(p): pass\n")
+    monkeypatch.setattr(server, "KB_DIR", str(tmp_path))
+    monkeypatch.delitem(sys.modules, "knowledge", raising=False)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    sent = {}
+
+    async def fake_run(code, label, timeout_s, ctx=None):
+        sent.update(code=code, label=label, timeout=timeout_s)
+        return "ok"
+    monkeypatch.setattr(server, "run_script", fake_run)
+    assert asyncio.run(server.company_knowledge_scan(solidworks=True)) == "ok"
+    assert "import knowledge" in sent["code"] and "kb_sw.scan_with_solidworks(sw" in sent["code"]
+    assert repr(str(tmp_path)) in sent["code"] and sent["timeout"] == 0
+    compile(sent["code"], "x", "exec")
