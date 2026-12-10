@@ -3,7 +3,7 @@
 | | **Free** | **Pro** | **Company** |
 |---|---|---|---|
 | Who | everyone, including engineers at work | engineers who use it every day | teams and departments |
-| Price | free | monthly or yearly subscription, 14-day free trial | quote |
+| Price (ILS, before VAT) | free | 99 / month or 990 / year, 14-day free trial | 30-day paid pilot 4,900, then 249 per user / month (yearly, from 3 users) + setup by quote |
 | Parametric parts, assemblies, verification, update in place | ✅ | ✅ | ✅ |
 | Drawings, BOM, PDF / DXF, engineering checks, 3D printing | ✅ | ✅ | ✅ |
 | Pre-release design check (one result card), BOM straight to Excel, calculations with formula and source | ✅ | ✅ | ✅ |
@@ -37,9 +37,14 @@ monthly reports; 8 parallel agents.
 **Coming soon:** full stress study in SolidWorks Simulation, advanced drawing sets, true-shape nesting,
 whole-project update.
 
-**Pro:** subscription page coming soon. **Company:** message
-**[Yanir Bar Hazan on LinkedIn](https://www.linkedin.com/in/yanir-hazan)** with your company name and roughly how many
-engineers will use it.
+**Pro:** start the 14-day trial from the Claude tab in SolidWorks (**Upgrade to Pro**).
+
+**Company: a 30-day paid pilot.** For 4,900 ILS (before VAT) we install it on up to 3 PCs, set up your template,
+materials, bend table and title block, and run 2 of your real weekly jobs with you, measuring the time before and after.
+You get a report at the end. The pilot fee is credited in full if you continue to a yearly team licence within 30 days.
+Full setup in your company's standards (templates, DFM rules of your shop, PDM) is quoted separately, typically
+8,000 to 25,000 ILS. To start, message **[Yanir Bar Hazan on LinkedIn](https://www.linkedin.com/in/yanir-hazan)** with
+your company name and roughly how many engineers will use it.
 
 ## License in one line
 The free version is under [PolyForm Shield 1.0.0](LICENSE): use it anywhere, including at work. Do not sell it or
