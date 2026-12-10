@@ -25,17 +25,24 @@ Run it in the worker with a two-line script:
     import recipe
     print(recipe.run_file(sw, r"C:\\...\\bracket.recipe.json"))
 or check a recipe without SolidWorks:  python recipe.py check FILE.json
-Anything a recipe cannot say (a revolve, a sweep, a fillet on picked edges) stays a normal PartBuilder script.
+Revolve (2026-12-10: a knob made by hand-written script, 12 trial scripts in one agent): a sketch with a closed
+profile of ["line", x1, y1, x2, y2] / ["arc", cx, cy, r, a0_deg, a1_deg] and ONE ["centerline", x1, y1, x2, y2],
+then {"revolve": "KNOB", "sketch": "SK_KNOB", "angle": 360} ("cut": true removes material). Profile shapes are not
+dimension-linked (like polygon). A sphere Ø20: arc 0,0,10,-90,90 + line 0,-10,0,10 + centerline 0,-10,0,10.
+A cut that removes nothing in its direction is tried once the other way; the result lists it under "flipped"
+(the accept values still judge it). A cut that fails both ways says which sketch, plane and depth.
+Anything a recipe cannot say (a sweep, a fillet on picked edges) stays a normal PartBuilder script.
 """
 import json
 import os
 import sys
 
-SHAPES = {"rect": 4, "rrect": 5, "circle": 3, "point": 2, "polygon": 1}
+SHAPES = {"rect": 4, "rrect": 5, "circle": 3, "point": 2, "polygon": 1, "line": 4, "arc": 5, "centerline": 4}
 OPS = {
     "sketch": ({"on", "shapes"}, set()),
     "extrude": ({"sketch", "depth"}, {"reverse", "mode"}),
     "cut": ({"sketch", "depth"}, {"reverse", "mode"}),
+    "revolve": ({"sketch"}, {"angle", "cut"}),
     "plane": ({"offset"}, {"base"}),
     "axis": (set(), {"along"}),
     "pattern_circular": ({"features", "axis", "n"}, {"seed_delta", "tol"}),
@@ -80,7 +87,7 @@ def check(r):
             probs.append(f"{name}: unknown keys {sorted(extra)}")
         if name in names:
             probs.append(f"{name}: name used twice")
-        refs = [f.get("sketch")] if op in ("extrude", "cut") else list(f.get("features") or [])
+        refs = [f.get("sketch")] if op in ("extrude", "cut", "revolve") else list(f.get("features") or [])
         refs += [f.get("axis")] if op == "pattern_circular" else []
         for ref in refs:
             if ref and ref not in names:
@@ -89,6 +96,12 @@ def check(r):
             for s in f.get("shapes") or []:
                 if not s or s[0] not in SHAPES or len(s) - 1 != SHAPES[s[0]]:
                     probs.append(f"{name}: shape {s} (kinds: {', '.join(f'{k}/{v}' for k, v in SHAPES.items())})")
+            if sum(1 for s in f.get("shapes") or [] if s and s[0] == "centerline") > 1:
+                probs.append(f"{name}: one centerline per sketch (the revolve axis)")
+        if op == "revolve":
+            sk = next((g for g in feats if g.get("sketch") == f.get("sketch") and "on" in g), None)
+            if sk is not None and not any(s and s[0] == "centerline" for s in sk.get("shapes") or []):
+                probs.append(f"{name}: its sketch {f.get('sketch')} needs a centerline (the axis)")
         names.add(name)
     acc = r.get("accept") or {}
     if not acc:
@@ -123,17 +136,22 @@ def run(sw, r, base_dir="", mode="build"):
         raise ValueError("recipe: " + "; ".join(probs))
     path = r["file"] if os.path.isabs(r["file"]) else os.path.join(base_dir, r["file"])
     pb = PartBuilder(sw, r.get("globals") or {}, path=path, mode=mode)
-    delta, made = {}, []
+    delta, made, flipped, on = {}, [], [], {}
     for f in r["features"]:
         op = op_of(f)
         name = f[op]
         v0 = pb.volume() if pb.bodies() else 0.0
         if op == "sketch":
+            on[name] = f["on"]
             with pb.sketch(f["on"], name) as s:
                 for sh in f["shapes"]:
                     getattr(s, sh[0])(*sh[1:])
-        elif op in ("extrude", "cut"):
-            getattr(pb, op)(f["sketch"], f["depth"], name, reverse=bool(f.get("reverse")), mode=f.get("mode", "blind"))
+        elif op == "extrude":
+            pb.extrude(f["sketch"], f["depth"], name, reverse=bool(f.get("reverse")), mode=f.get("mode", "blind"))
+        elif op == "cut":
+            _cut(pb, f, name, on.get(f["sketch"], "?"), flipped)
+        elif op == "revolve":
+            pb.revolve(f["sketch"], name, f.get("angle", 360), cut=bool(f.get("cut")))
         elif op == "plane":
             pb.plane(name, f["offset"], base=f.get("base", "Front Plane"))
         elif op == "axis":
@@ -147,7 +165,7 @@ def run(sw, r, base_dir="", mode="build"):
             pb.pattern_linear(name, f["features"], f["direction"], f["n"], f["spacing"], flip=bool(f.get("flip")))
         elif op == "mirror":
             pb.mirror(name, f["features"], f["plane"])
-        if op in ("extrude", "cut"):
+        if op in ("extrude", "cut", "revolve"):
             delta[name] = (pb.volume() if pb.bodies() else 0.0) - v0
         made.append(name)
     pb.solve()
@@ -159,7 +177,33 @@ def run(sw, r, base_dir="", mode="build"):
     if bad:
         raise AssertionError(f"{os.path.basename(path)} NOT saved - accept failed: " + "; ".join(bad))
     pb.save(path)
-    return {"file": path, "features": len(made), **size, "accept": "pass"}
+    out = {"file": path, "features": len(made), **size, "accept": "pass"}
+    if flipped:
+        out["flipped"] = flipped
+    return out
+
+
+def _cut(pb, f, name, plane, flipped):
+    """A cut that removes nothing in its direction (SolidWorks returns no feature) is tried once the other way -
+    live 2026-12-10 two agents lost a script run each to 'cut ... failed' and wrote debug scripts."""
+    rev, mode = bool(f.get("reverse")), f.get("mode", "blind")
+    try:
+        return pb.cut(f["sketch"], f["depth"], name, reverse=rev, mode=mode)
+    except RuntimeError as e:
+        if "failed" not in str(e):
+            raise
+    pb.specs.pop(name, None)
+    try:
+        r = pb.cut(f["sketch"], f["depth"], name, reverse=not rev, mode=mode)
+    except RuntimeError as e:
+        if "failed" not in str(e):
+            raise
+        pb.specs.pop(name, None)
+        raise RuntimeError(f"cut {name} failed both ways: sketch {f['sketch']} on {plane}, depth {f['depth']} "
+                           f"({mode}) - the shape does not overlap the body from that plane; check the plane "
+                           f"offset and the shape's position") from None
+    flipped.append(name)
+    return r
 
 
 def run_file(sw, recipe_path, mode="build"):

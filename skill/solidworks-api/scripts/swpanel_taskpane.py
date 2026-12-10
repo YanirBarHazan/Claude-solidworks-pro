@@ -833,8 +833,9 @@ class Bridge:
                "--permission-mode", "acceptEdits", "--allowedTools", *ALLOWED_TOOLS,
                "--disallowedTools", "PowerShell", "--tools", "Bash,Read,Write,Edit,Glob,Grep",
                "--effort", self.set.get("agent_effort") or self.set.get("effort", "medium"),
-               "--model", a.model or self.agent_model(), "--add-dir", self.set["save_dir"]]
-        log(f"agent {a.id} {a.name!r} started model={a.model or self.agent_model()} attempt={a.attempt}")
+               "--model", agentsmod.pick_model(a.task, a.model, self.agent_model()), "--add-dir", self.set["save_dir"]]
+        log(f"agent {a.id} {a.name!r} started model={agentsmod.pick_model(a.task, a.model, self.agent_model())} "
+            f"attempt={a.attempt}")
         return subprocess.Popen(cmd, cwd=conv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
                                 env=dict(claude_env(), SWX_PRIORITY="low"),   # the user's own requests go first
