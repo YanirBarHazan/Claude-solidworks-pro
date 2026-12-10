@@ -185,3 +185,24 @@ def parse_pro(text):
     if "[[PRO]]" not in (text or ""):
         return text, False
     return text.replace("[[PRO]]", "").rstrip(), True
+
+
+# A long chat costs on every call: each tool call re-reads the whole conversation (2026-12-09: 2.3M and 2.7M tokens
+# in two fix turns of one chat). Past either line the tab offers - once - a new chat that starts from a summary.
+NEW_CHAT_PER_CALL = 80_000      # tokens re-read per call in the last request
+NEW_CHAT_TOTAL = 4_000_000      # tokens this chat used so far
+CARRY_PROMPT = {
+    "he": "סכם את השיחה הזאת לשיחה חדשה, ב־10 שורות לכל היותר: מה מתכננים, הקבצים והנתיבים, ערכים ומשתנים "
+          "שנקבעו, מה נבדק ומה עוד פתוח. ענה רק בסיכום, בלי כלים.",
+    "en": "Summarise this chat for a new one in at most 10 lines: what is being designed, files and paths, values "
+          "and variables fixed, what was checked and what is still open. Reply with the summary only, no tools."}
+
+
+def new_chat_due(usage, turns, session_total, per_call=NEW_CHAT_PER_CALL, total=NEW_CHAT_TOTAL):
+    """-> thousands of tokens re-read per call when a new chat would pay off, else None. Pure."""
+    u = usage or {}
+    read = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+    per = read // max(1, int(turns or 1))
+    if per >= per_call or (session_total or 0) >= total:
+        return max(1, per // 1000)
+    return None

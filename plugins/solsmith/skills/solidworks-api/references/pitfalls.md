@@ -154,3 +154,20 @@ negative (lean, offset, side). Found only because the verify step compares bbox 
 - **`IMeasure` arc + point**: `ArcOption = 0` for the centre (1 = nearest point, 2 = farthest).
 - **A closed SolidWorks looks exactly like a crash** in a log ("object disconnected", then "Operation
   unavailable"): ask the user before blaming the code.
+
+## Axes from default planes, and mechanisms that cannot move (2025, 2026-12-09, planetary gearbox)
+- Front = XY, Top = XZ, Right = YZ, so **Z axis = Top + Right**, X = Front + Top, Y = Front + Right. An agent
+  made "AX_Z" from Front + Right (= Y): the 48-tooth ring pattern turned 47 tooth spaces out of the part, the ring
+  stayed a solid Ø92 band, volume +13 % - and it was saved. `pb.axis(name, "z")` picks the pair and checks it.
+- Locking every component with three plane / distance mates makes a gearbox a statue: no warning, no mate error,
+  "fully defined". Moving parts need concentric + face mates only, plus gear mates (`asmtools.mate_gear`), and
+  `asm_check --motion` to prove it (verification.md 7).
+- Measuring a turn (live 2026-12-10, SW 2025, the same gearbox): (1) a part turning about Z has TWO rows of its
+  transform square to Z; choosing "the most square" each time jumped planets by 90 deg on 1e-9 noise - measure the
+  same row before and after (`asmtools.turn`). (2) One before/after read wraps at 180 deg: the sun turning 200 deg
+  read -160 - walk in steps of <= 10 deg and add up (`motion_check` does). (3) `SetTransformAndSolve2` on the sun
+  moved it ALONE (0.00 deg everywhere else, then 476 mm3 sun/planet "interference"), while the same call on the
+  carrier drove the whole train at exactly 5:1. A driver that turns alone is a test artefact, not a design result:
+  `motion_check` reports it and retries with a follower whose origin is on the line, ratios rebased.
+- A script with `sw.CloseDoc(...)` run by a background agent crashed SolidWorks mid-batch (2025): agents never close
+  documents.

@@ -299,6 +299,46 @@ def warnings(runs):
     return out
 
 
+HOT_TURNS = 25           # tool calls in one request of the tab (the prompt's stop-and-report line)
+HOT_TOKENS = 1_000_000   # everything read + written in one request
+BIG_CONTEXT = 60_000     # average tokens re-read per call: the conversation itself has grown long
+
+
+def _n(r, k):
+    try:
+        return int(float(r.get(k) or 0))
+    except ValueError:
+        return 0
+
+
+def token_hotspots(rows):
+    """Requests of the tab that cost the most, and why (2026-12-09: two fix turns of 49 and 41 tool calls read
+    2.3M and 2.7M tokens). Cost ~ calls x context: many calls -> a loop; a big context per call -> a long chat."""
+    out = []
+    for r in rows:
+        turns = _n(r, "turns")
+        total = sum(_n(r, k) for k in ("input", "cache_write", "cache_read", "output"))
+        if turns < HOT_TURNS and total < HOT_TOKENS:
+            continue
+        per = total // max(1, turns)
+        why = []
+        if turns >= HOT_TURNS:
+            why.append(f"{turns} קריאות לכלים - לולאה של ניסיון ותיקון? מתכון, שער קבלה או יומן לקחים היו חוסכים")
+        if per >= BIG_CONTEXT:
+            why.append(f"{per // 1000}K טוקנים לכל קריאה - השיחה ארוכה, שיחה חדשה לכל תכנון")
+        out.append(f"{str(r.get('time', ''))[11:16]} \"{(r.get('request') or '').strip()[:50]}\": "
+                   f"{total / 1e6:.1f}M טוקנים, {turns} קריאות" + (f" ({'; '.join(why)})" if why else ""))
+    return out
+
+
+def repeated_errors(runs):
+    """The same error line in two or more runs of the day = a lesson worth one line in learned.py, so the next
+    session does not pay for it again."""
+    seen = collections.Counter(" ".join(str(r.get("error") or "").split())[:120] for r in runs if not r.get("ok"))
+    return [f"{n} פעמים: {e} -> python learned.py add \"<נושא>\" \"<מה עבד>\" --failed \"<מה נכשל>\""
+            for e, n in seen.most_common() if e and n >= 2]
+
+
 def report(date, claude_dir=None):
     runs = read_runs(date)
     sessions = read_claude(date, claude_dir)
@@ -325,6 +365,10 @@ def report(date, claude_dir=None):
           f"- טוקנים: קלט {tk['input_tokens']:,}, מהמטמון {tk['cache_read_input_tokens']:,}, פלט {tk['output_tokens']:,}",
           "", "## אזהרות (מול כללי הסקיל)", ""]
     L += [f"- {w}" for w in warn] or ["- אין"]
+    L += ["", "## איפה הלכו הטוקנים", ""]
+    L += [f"- {h}" for h in token_hotspots(tok)] or ["- אין בקשה יקרה במיוחד"]
+    L += ["", "## שגיאות שחזרו (לקח ליומן הלקחים)", ""]
+    L += [f"- {e}" for e in repeated_errors(runs)] or ["- אין"]
     L += ["", "## ציר זמן", ""]
     ev = []
     for s in sessions:

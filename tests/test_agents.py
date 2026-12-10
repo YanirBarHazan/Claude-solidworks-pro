@@ -257,6 +257,65 @@ def test_tokens_and_the_report_show_them():
     assert "6k tokens" in msg
 
 
+def test_an_agent_that_stopped_with_a_need_holds_its_assembly():
+    """2026-12-09: ring and carrier ended 'done' with [[NEED]] (nothing saved); the assembly started anyway."""
+    q, gate = queue.Queue(), threading.Event()
+    gate.set()
+    started = []
+
+    def launch(a):
+        started.append(a.name)
+        text = "Pattern failed twice. [[NEED]] how to make the holes?" if a.name == "ring" else "built"
+        return FakeProc(run_events(text), gate)
+    m = ag.AgentManager(launch, q, lang="en")
+    m.add_batch([("ring", "build the ring " + "x" * 400, {}), ("asm", "assemble", {"after": ["ring"]})])
+    done = [p for k, p in drain(q, lambda k, p: k == "agents_done") if k == "agents_done"][0]
+    st = {a["name"]: a["state"] for a in done}
+    assert started == ["ring"] and st["asm"] == "failed"
+    msg = ag.results_message(done, "en")
+    assert "## ring (stopped short, needs the user" in msg and "x" * 200 not in msg and " ..." in msg
+
+
+def _costly(n_calls, per_call):
+    ev = []
+    for i in range(n_calls):
+        ev.append({"type": "assistant", "message": {"id": f"m{i}", "usage": {"cache_read_input_tokens": per_call,
+                                                                              "output_tokens": 100},
+                   "content": [{"type": "tool_use", "name": "Bash", "input": {"command": "python try.py"}}]}})
+    ev.append({"type": "result", "is_error": False, "result": "all done", "usage": {"output_tokens": 1}})
+    return ev
+
+
+def test_agent_stopped_at_token_ceiling_holds_its_dependents():
+    """2026-12-09: one agent read 1.65M tokens in trial runs. Past its ceiling it is stopped, reported like a
+    [[NEED]] (what it saved stays), and the assembly after it does not start."""
+    q, gate, started, procs = queue.Queue(), threading.Event(), [], {}
+
+    def launch(a):
+        started.append(a.name)
+        procs[a.name] = FakeProc(_costly(30, 100_000) if a.name == "carrier" else run_events("ok"), gate)
+        return procs[a.name]
+    m = ag.AgentManager(launch, q, lang="en", max_tokens=1_000_000, max_calls=0)
+    m.add_batch([("carrier", "build", {}), ("asm", "assemble", {"after": ["carrier"]})])
+    gate.set()
+    seen = drain(q, lambda k, p: k == "agents_done")
+    done = {p["name"]: p for p in [p for k, p in seen if k == "agents_done"][0]}
+    c = done["carrier"]
+    assert procs["carrier"].killed and c["state"] == "done" and "ceiling" in c["need"]
+    assert 1_000_000 < c["tokens"] < 1_300_000 and len(c["steps"]) == 10
+    assert "asm" not in started and done["asm"]["state"] != "done"
+
+
+def test_agent_stopped_at_tool_call_ceiling():
+    q, gate = queue.Queue(), threading.Event()
+    m = ag.AgentManager(lambda a: FakeProc(_costly(30, 10), gate), q, lang="en", max_tokens=0, max_calls=5)
+    m.add("part", "build")
+    gate.set()
+    seen = drain(q, lambda k, p: k == "agents_done")
+    a = [p for k, p in seen if k == "agents_done"][0][0]
+    assert "6 tool calls of 5" in a["need"] and len(a["steps"]) == 6
+
+
 def test_a_manager_hands_out_its_parts_and_what_waits_for_it_waits_for_its_assembly():
     q, log = queue.Queue(), []
     plan = ("Frame: two rails and a cross bar, rails 400 long.\n"
@@ -295,3 +354,16 @@ def test_a_worker_cannot_be_a_manager_and_a_manager_without_parts_just_finishes(
     done = [p for k, p in drain(q, lambda k, p: k == "agents_done") if k == "agents_done"][0]
     st = {a["name"]: a for a in done}
     assert st["m/sub"]["manager"] is False and set(st) == {"m", "m/sub", "m/assemble"}
+
+
+def test_new_chat_is_offered_when_each_call_rereads_a_long_chat():
+    """2026-12-09: fix turns of 49 calls re-read ~47k-66k tokens per call; offered once past 80k per call or 4M."""
+    assert ps.new_chat_due({"cache_read_input_tokens": 2_000_000, "input_tokens": 10}, 49, 2_000_000) is None
+    assert ps.new_chat_due({"cache_read_input_tokens": 4_500_000}, 50, 4_500_000) == 90
+    assert ps.new_chat_due({"cache_read_input_tokens": 200_000}, 10, 4_100_000) == 20
+    assert "10" in ps.CARRY_PROMPT["he"] and "10 lines" in ps.CARRY_PROMPT["en"]
+
+
+def test_agent_card_shows_live_tokens():
+    a = {"id": "a1", "name": "ring", "state": "running", "step": "Working", "s": 30, "tokens": 340_500, "images": []}
+    assert "340K" in ag.agent_card(a, "en")

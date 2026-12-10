@@ -145,7 +145,7 @@
       "cancellable": true
     },
     "asm_check": {
-      "summary": "Health check of an assembly, read-only: how every (sub-)assembly is held - fixed / mated / floating components (only the skeleton may be fixed, none may float) - mate errors, and with --interference every interfering pair with its volume. Judge the overlaps against the designed ones yourself.",
+      "summary": "Health check of an assembly, read-only: how every (sub-)assembly is held - fixed / mated / floating components (only the skeleton may be fixed, none may float) - mate errors, and with --interference every interfering pair with its volume. Judge the overlaps against the designed ones yourself. With --motion it turns a driver component and checks every follower turned by its ratio (gear mates really drive), optionally with interference at each angle; the driver is put back.",
       "changes_model": false,
       "cancellable": true,
       "args": [
@@ -160,12 +160,55 @@
           "help": "every name and pair, not the first 10 / 30"
         },
         {
+          "name": "--motion",
+          "kind": "option",
+          "help": "DRIVER:FOLLOWER=RATIO,... component names as in the tree; ratio = follower turn / driver turn, signed; no ratio = must move, 0 = must stay"
+        },
+        {
+          "name": "--axis",
+          "kind": "option",
+          "help": "x | y | z (default) or 'ax,ay,az': the line the driver turns about"
+        },
+        {
+          "name": "--center",
+          "kind": "option",
+          "help": "a point of that line, mm 'x,y,z' (default 0,0,0)"
+        },
+        {
+          "name": "--angles",
+          "kind": "option",
+          "help": "degrees to turn, comma separated (default 15,40)"
+        },
+        {
           "name": "--doc",
           "kind": "option",
           "help": "an assembly by full path instead of the active one (opened hidden)"
         }
       ],
       "result": "{doc, held_ok, assemblies[{name, ok, fixed, mated, floating, why}], mate_errors[], interference}"
+    },
+    "gate": {
+      "summary": "Acceptance gate, read-only: measures every part of a build plan (plan.json: files + accept values) and its assembly (held, mate errors, interference beyond the designed pairs, motion) and judges them: pass / fail / not checked per item, a verdict and card lines. Python does the judging - no tokens; a plan item that did not run is 'not checked', never a pass.",
+      "changes_model": false,
+      "cancellable": true,
+      "args": [
+        {
+          "name": "--plan",
+          "kind": "option",
+          "help": "the build plan JSON (files relative to its folder)"
+        },
+        {
+          "name": "--only",
+          "kind": "option",
+          "help": "one part name of the plan (an agent checking its own part); 'assembly' for the assembly only"
+        },
+        {
+          "name": "--lang",
+          "kind": "option",
+          "help": "he | en: the card lines' language"
+        }
+      ],
+      "result": "{verdict: pass | fail | incomplete, rows: [{check, want, got, status}], card: [lines], problems: [plan file problems]}"
     },
     "release_check": {
       "summary": "Pre-release design check of a part or an assembly, read-only, as one result card: saved, rebuild errors, missing files, material, required custom properties, duplicate part numbers, mates, fixed / floating components, interference (a pair with a fastener is shown as probably designed) and under-defined sketches. Verdict: ready / warnings / not_ready. Show the card lines as they are.",

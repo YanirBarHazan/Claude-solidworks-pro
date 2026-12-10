@@ -343,6 +343,27 @@ def test_asm_check_reports_hold_mates_and_interference(worker, monkeypatch):
     assert len(r["assemblies"][0]["fixed_names"]) == 14
 
 
+def test_asm_check_motion_turns_the_driver_and_says_when_not_checked(worker, monkeypatch):
+    calls = {}
+
+    def motion(sw, doc, driver, follow, **k):
+        calls.update(driver=driver, follow=follow, **k)
+        return {"ok": False, "rows": [], "problems": ["at 15 deg: driver turned 0.00 deg of the 15 asked"]}
+    fake = types.SimpleNamespace(
+        check_held=lambda doc, log, raise_on_fail: [],
+        mate_errors=lambda doc: [],
+        parse_motion=lambda spec: ("SUN-1", {"CARRIER-1": 0.2}),
+        motion_check=motion)
+    monkeypatch.setitem(sys.modules, "asmtools", fake)
+    monkeypatch.setattr(worker.mod, "T", lambda o, iface: o)
+    worker.w.sw.ActiveDoc = FakeAsm()
+    r = worker.swx.call("asm_check", [])["result"]
+    assert r["motion"].startswith("not checked")
+    r = worker.swx.call("asm_check", ["--motion", "SUN-1:CARRIER-1=0.2", "--angles", "10,20"])["result"]
+    assert r["motion"]["ok"] is False and calls["driver"] == "SUN-1"
+    assert calls["angles"] == (10.0, 20.0) and calls["axis"] == (0, 0, 1) and calls["interference"] is False
+
+
 def test_asm_check_refuses_a_part(worker, monkeypatch):
     monkeypatch.setattr(worker.mod, "T", lambda o, iface: o)
     worker.w.sw.ActiveDoc = types.SimpleNamespace(GetType=lambda: 1, GetTitle=lambda: "P.SLDPRT")
@@ -369,6 +390,38 @@ def test_check_held_still_raises_by_default(monkeypatch):
     out = asmtools.check_held(doc, log=False, raise_on_fail=False)
     assert out[0]["ok"] is False and "2 components Fixed" in out[0]["why"] and "1 floating" in out[0]["why"]
     sys.modules.pop("asmtools", None)
+
+
+# ---------------------------------------------------------------- gate (acceptance of a build plan)
+GATE_PLAN = {"parts": {"sun": {"file": "sun.SLDPRT", "accept": {"volume_mm3": 6617, "bbox_mm": [28, 28, 42]}},
+                       "ring": {"file": "ring.SLDPRT", "accept": {"volume_mm3": 56156}}},
+             "assembly": {"file": "box.SLDASM", "accept": {"interference": {"designed": []},
+                                                         "motion": {"spec": "SUN-1:CARRIER-1=0.2", "angles": [15, 40]}}}}
+
+
+def test_worker_gate_measures_the_plan(worker, monkeypatch, tmp_path):
+    (tmp_path / "sun.SLDPRT").write_text("x")
+    (tmp_path / "box.SLDASM").write_text("x")
+    plan = tmp_path / "plan.json"
+    import json
+    plan.write_text(json.dumps(GATE_PLAN), encoding="utf-8")
+    w = worker.w
+    monkeypatch.setattr(type(w), "target", lambda self, a: (types.SimpleNamespace(path=a[1]), []), raising=False)
+    monkeypatch.setattr(type(w), "size", lambda self, d: {"bodies": 1, "bbox_mm": [28, 28, 42], "volume_mm3": 6620},
+                        raising=False)
+    monkeypatch.setattr(type(w), "errors", lambda self, d: [], raising=False)
+    seen = {}
+
+    def asm_check(self, a):
+        seen["args"] = a
+        return {"held_ok": True, "mate_errors": [], "interference": {"pairs": 0, "rows": []},
+                "motion": {"ok": True, "problems": []}}
+    monkeypatch.setattr(type(w), "asm_check", asm_check, raising=False)
+    r = worker.swx.call("gate", ["--plan", str(plan), "--lang", "en"])["result"]
+    st = {row["check"]: row["status"] for row in r["rows"]}
+    assert st["sun: volume"] == "pass" and st["ring: file"] == "fail" and r["verdict"] == "fail"
+    assert "--motion" in seen["args"] and "--interference" in seen["args"] and "15,40" in seen["args"]
+    assert r["card"][0] == "[Fail] Acceptance gate: fail"
 
 
 def test_a_background_agent_may_not_close_documents_but_the_user_may(worker):

@@ -71,6 +71,12 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "privacy_doc": "מסמך האבטחה המלא",
         "privacy_menu": "פרטיות ואבטחה",
         "new": "שיחה חדשה",
+        "newchat_q": "השיחה הזאת כבר ארוכה: כל צעד קורא מחדש כ־{k} אלף טוקנים. שיחה חדשה שמתחילה מסיכום קצר תחסוך את רובם.",
+        "carry_btn": "שיחה חדשה עם סיכום",
+        "keep_btn": "להמשיך כאן",
+        "kept": "ממשיכים בשיחה הזאת.",
+        "carrying": "מכין סיכום קצר לשיחה החדשה...",
+        "carried": "התחלתי שיחה חדשה. זה הסיכום שעובר אליה:",
         "resumed": "ממשיך את השיחה הקודמת (שיחה חדשה - בכפתור למעלה)",
         "stopped": "נעצר.",
         "no_cli": "Claude Code לא נמצא במחשב (אפליקציית Claude מותקנת?)",
@@ -195,6 +201,12 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "privacy_doc": "Full security document",
         "privacy_menu": "Privacy & security",
         "new": "New chat",
+        "newchat_q": "This chat is long: every step re-reads about {k}k tokens. A new chat that starts from a short summary saves most of that.",
+        "carry_btn": "New chat with a summary",
+        "keep_btn": "Keep going here",
+        "kept": "Continuing in this chat.",
+        "carrying": "Writing a short summary for the new chat...",
+        "carried": "Started a new chat. This summary goes with it:",
         "resumed": "Continuing the previous chat (new chat: the button at the top)",
         "stopped": "Stopped.",
         "no_cli": "Claude Code was not found on this PC (is the Claude app installed?)",
@@ -830,8 +842,10 @@ class Bridge:
 
     def start_agents(self, items):
         if self.mgr is None:
-            self.mgr = agentsmod.AgentManager(self.launch_agent, self.q, lang=self.lang,
-                                              max_parallel=self.max_agents())
+            self.mgr = agentsmod.AgentManager(      # settings.json agent_tokens / agent_calls: one agent's ceiling
+                self.launch_agent, self.q, lang=self.lang, max_parallel=self.max_agents(),
+                max_tokens=int(self.set.get("agent_tokens") or agentsmod.AGENT_TOKENS),
+                max_calls=int(self.set.get("agent_calls") or agentsmod.AGENT_CALLS))
         if not self.mgr.active():
             self.mgr.clear_finished()
             self.ag = {}
@@ -1045,7 +1059,10 @@ class Bridge:
             ctx["pro"] = self.pro_line
         if not self.set.get("session"):
             self.pro_card_due = True        # first reply of a conversation: the Pro card (when not active)
-        prompt = (text + "\n\n<swpanel_context>\n" + json.dumps(ctx, ensure_ascii=False, indent=1) +
+        carry, self.carry = getattr(self, "carry", None), None
+        if carry:                           # the previous chat's summary, once, instead of its whole history
+            text = f"<previous_chat_summary>\n{carry}\n</previous_chat_summary>\n\n{text}"
+        prompt = (text + "\n\n<swpanel_context>\n" + json.dumps(ctx, ensure_ascii=False, separators=(",", ":")) +
                   "\n</swpanel_context>")
         self.attach = []
         self.show_info()
@@ -1330,18 +1347,15 @@ class Bridge:
             self.sys(self.t("stopped"))
             self.chatlog("system", "stopped")
         elif flag == "new":
-            if self.mgr:
-                self.mgr.stop_all()
-                self.mgr.clear_finished()
-            self.ag = {}
-            self.show_agents()
-            if self.run_ and self.run_.is_alive():
-                self.run_.kill()
-            self.set.pop("session", None)
-            self.save_settings()
-            self.el("chat").innerHTML = ""
-            self.show_recent()
-            self.sys(self.t("new"))
+            self.carry = None
+            self.new_chat()
+        elif flag == "carry":
+            if not (self.run_ and self.run_.is_alive()):
+                self.carry_pending = True
+                self.sys(self.t("carrying"))
+                self.send(panel_steps.CARRY_PROMPT.get(self.lang, panel_steps.CARRY_PROMPT["en"]), echo=False)
+        elif flag == "keep":
+            self.sys(self.t("kept"))
         elif flag == "folder":
             self.pick_folder()
         elif flag == "file":
@@ -1519,6 +1533,9 @@ class Bridge:
             self.limit_shown = False
             if lim:
                 pass
+            elif getattr(self, "carry_pending", False):     # the summary for the next chat: kept, not shown here
+                self.carry_pending = False
+                self.carry_ready = txt.strip() if p["ok"] and txt.strip() else None
             elif not p["ok"]:
                 if "login" in txt.lower():
                     self.offer_login()
@@ -1560,6 +1577,12 @@ class Bridge:
                 f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')},{p.get('session')},{p['ok']},{p['s']:.1f},"
                         f"{p.get('turns')},{u.get('input_tokens', 0)},{u.get('cache_creation_input_tokens', 0)},"
                         f"{u.get('cache_read_input_tokens', 0)},{u.get('output_tokens', 0)},{p.get('cost')},{req}\n")
+            self.sess_tokens = getattr(self, "sess_tokens", 0) + agentsmod.tokens(u)
+            k = panel_steps.new_chat_due(u, p.get("turns"), self.sess_tokens)
+            if k and p["ok"] and not getattr(self, "newchat_offered", False) and not getattr(self, "carry_ready", None):
+                self.newchat_offered = True     # once per chat; the user decides
+                self.bubble(self.t("newchat_q", k=k), card=self.card([("carry", self.t("carry_btn"), "ok"),
+                                                                      ("keep", self.t("keep_btn"), "no")]))
         elif kind == "agent":
             old = self.ag.get(p["id"], {}).get("state")
             self.ag[p["id"]] = p
@@ -1631,7 +1654,27 @@ class Bridge:
             log(f"error: {p}")
         elif kind == "end":
             self.busy(False)
+            summary, self.carry_ready = getattr(self, "carry_ready", None), None
+            if summary:
+                self.new_chat()
+                self.carry = summary
+                self.bubble(self.t("carried") + "\n\n" + summary)
             self.flush_agent_report()
+
+    def new_chat(self):
+        if self.mgr:
+            self.mgr.stop_all()
+            self.mgr.clear_finished()
+        self.ag = {}
+        self.show_agents()
+        if self.run_ and self.run_.is_alive():
+            self.run_.kill()
+        self.set.pop("session", None)
+        self.save_settings()
+        self.sess_tokens, self.newchat_offered = 0, False
+        self.el("chat").innerHTML = ""
+        self.show_recent()
+        self.sys(self.t("new"))
 
     # ---- login (claude auth status / login) ----
     def logged_in(self):
