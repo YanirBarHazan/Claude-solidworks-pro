@@ -22,6 +22,8 @@ import panel_steps
 
 MAX_PARALLEL = 3      # default; the tab's menu sets 2 to MAX_LIMIT (settings.json "max_agents")
 MAX_LIMIT = 8         # each agent is a Claude process plus its documents in the same SolidWorks
+MAX_CHILDREN = 8      # parts one manager may hand out; managers never have managers under them
+THEN = re.compile(r"\[\[THEN\]\]\s*(.+)", re.S)
 RETRIES = 1           # an agent cut by a fault (not by its own work) starts once more, from what it saved
 RETRY_DELAY = 20      # seconds: a restarted worker needs ~20 s; an overloaded API a little patience
 # a fault outside the agent's own work: the worker went away or restarted, SolidWorks dropped the call, the API
@@ -48,13 +50,14 @@ class Agent:
         self.usage = {}
         self.attempt, self.fault, self.not_before, self.work = 1, None, 0.0, None
         self.after, self.model, self.inputs = [], None, ""     # build order, Claude model, results it builds on
+        self.manager, self.parent = False, None     # a manager plans its sub-assembly, workers build the parts
 
     def as_dict(self):
         return {"id": self.id, "name": self.name, "task": self.task, "state": self.state, "step": self.step,
                 "steps": list(self.steps), "text": self.text, "images": list(self.images), "need": self.need,
                 "s": round((self.t1 or time.time()) - self.t0, 1) if self.t0 else 0.0,
                 "attempt": self.attempt, "fault": self.fault, "work": self.work, "after": list(self.after),
-                "model": self.model, "tokens": tokens(self.usage)}
+                "model": self.model, "tokens": tokens(self.usage), "manager": self.manager, "parent": self.parent}
 
 
 class AgentManager:
@@ -62,9 +65,10 @@ class AgentManager:
                  on_finish=None):
         self.launch, self.out, self.max = launch, out, max(1, int(max_parallel))
         self.retries, self.retry_delay = retries, retry_delay
-        self.on_finish = on_finish      # called with the agent when it ends for good (the tab closes its documents)
+        self.on_finish = on_finish      # called with the agent when it ends for good
         self.lang = lang
         self.agents, self.lock, self.n = [], threading.RLock(), 0
+        self.final = {}         # manager name -> the agent that finishes its sub-assembly (what `after` waits for)
         self._sent = False      # agents_done told for this batch
 
     # ---- queue
@@ -76,7 +80,7 @@ class AgentManager:
             self._schedule()
             return ids
 
-    def add(self, name, task, after=(), model=None, schedule=True):
+    def add(self, name, task, after=(), model=None, schedule=True, manager=False, parent=None):
         """after: names of agents of this batch that must finish first (an assembly after its parts); their
         reports and folders are handed to this one. model: the Claude model for it (the tab picks a default)."""
         with self.lock:
@@ -84,6 +88,7 @@ class AgentManager:
             a = Agent(f"a{self.n}", name.strip() or f"agent {self.n}", task.strip())
             a.after = [x.strip() for x in after if x and x.strip() and x.strip() != a.name]
             a.model = model
+            a.manager, a.parent = bool(manager) and parent is None, parent
             self.agents.append(a)
             self._sent = False
             self._emit(a)
@@ -102,7 +107,7 @@ class AgentManager:
         this batch is ignored (a typo must not hold the build forever)."""
         by = {x.name: x for x in self.agents}
         for d in a.after:
-            x = by.get(d)
+            x = by.get(self._final(d))
             if x is None or x.state == "done":
                 continue
             if x.state in ("failed", "stopped"):
@@ -136,6 +141,42 @@ class AgentManager:
                     self._emit(a)
             self._maybe_done()
 
+    def _final(self, name):
+        """A manager's sub-assembly is finished when its last agent is: `after: frame` waits for that one."""
+        for _ in range(3):
+            if name not in self.final:
+                break
+            name = self.final[name]
+        return name
+
+    def _expand(self, a):
+        """A manager finished planning: its reply holds `[[AGENT ...]]` lines (the workers of its sub-assembly)
+        and one `[[THEN]] task` (assemble them). The workers join the batch under its name, the THEN agent waits
+        for all of them, and whoever waits for the manager waits for the THEN agent. -> number of workers."""
+        m = THEN.search(a.text)
+        then = m.group(1).strip() if m else ""
+        body = THEN.sub("", a.text)
+        rest, items = panel_steps.parse_agents(body)
+        if not items:
+            return 0
+        dropped = items[MAX_CHILDREN:]
+        items = items[:MAX_CHILDREN]
+        local = {n for n, _, _ in items}
+        names = []
+        for n, task, o in items:
+            name = f"{a.name}/{n}"
+            after = [f"{a.name}/{x}" if x in local else x for x in o.get("after", [])]
+            self.add(name, task, after=after, model=o.get("model"), schedule=False, parent=a.name)
+            names.append(name)
+        if then:
+            fin = f"{a.name}/assemble"
+            self.add(fin, then, after=names, model=a.model, schedule=False, parent=a.name)
+            self.final[a.name] = fin
+        a.text = rest.strip() or f"planned {len(names)} parts"
+        if dropped:
+            a.text += f" (more than {MAX_CHILDREN} parts: {', '.join(n for n, _, _ in dropped)} not started)"
+        return len(names)
+
     def _maybe_done(self):
         """Tell the tab once when every agent of the batch has ended."""
         if self.agents and not self.active() and not self._sent:
@@ -147,7 +188,7 @@ class AgentManager:
         by = {x.name: x for x in self.agents}
         out = []
         for d in a.after:
-            x = by.get(d)
+            x = by.get(self._final(d))
             if x is not None and x.state == "done":
                 out.append(f"- {x.name} (folder {x.work or '?'}): {x.text or '-'}")
         return "\n".join(out)
@@ -206,6 +247,8 @@ class AgentManager:
             m = NEED.search(a.text)
             a.need = m.group(1).strip() if m else None
             a.text = NEED.sub("", IMAGE.sub("", a.text)).strip()
+            if a.manager and a.state == "done" and not a.need:
+                self._expand(a)
             a.step, a.t1 = "", time.time()
             self._emit(a)
             if self.on_finish is not None:

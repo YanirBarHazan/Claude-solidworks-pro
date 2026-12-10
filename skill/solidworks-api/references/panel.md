@@ -41,8 +41,10 @@ started again; one stuck inside a single SolidWorks call (a stop not landed afte
 be stopped running for 30 min) is killed and started again - its caller gets `worker restarted`. SolidWorks itself
 is never closed: when its window is Not responding the tab only tells the user, once; after 3 restarts in 15 min
 it stops trying and says so. An agent cut by such a fault (or by an overloaded API) is started once more and goes
-on from its saved files; when an agent ends for good, `close --under <its folder>` closes its hidden, saved
-documents (never one with a window or unsaved changes).
+on from its saved files. When every agent of the batch has ended, `close --under <folder>` closes each agent's
+hidden, saved documents, one folder at a time (never one with a window or unsaved changes). Agents' own
+scripts may not close documents (`run --background` refuses CloseDoc / CloseAllDocuments / QuitDoc): a close while
+another agent worked crashed SolidWorks 2025 (heap corruption, live 2026-12-09).
 Build order and models: `[[AGENT name | after: a, b | model: haiku]]` - an agent starts when the agents it
 names are done and gets their reports and folders; if one of them failed it does not start; a cycle or an unknown
 name never hangs the batch. Agents run on `agent_model` (settings.json, default sonnet) unless the line names a

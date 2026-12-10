@@ -796,6 +796,18 @@ class Bridge:
         os.makedirs(conv, exist_ok=True)
         a.work = work
         prompt = (a.task + f"\n\nYour folder for files: {work}\nLanguage: {self.lang}")
+        if a.manager:               # plans only: its workers build, its THEN agent assembles
+            prompt += ("\n\nYou are the MANAGER of this sub-assembly. Do not build anything and do not touch "
+                       "SolidWorks. Plan it: the parts, the interfaces between them (shared dimensions with full "
+                       "values, hole positions, mating faces) and how each part is accepted. Then end your reply with "
+                       f"one line per part (at most {agentsmod.MAX_CHILDREN}):\n"
+                       "[[AGENT part name | model: haiku]] the complete task: every value, the file to create "
+                       "in its own folder, what to measure\n"
+                       "(`after: other part` when a part needs another one first; `model: sonnet` only for a hard "
+                       "part) and then one line:\n"
+                       "[[THEN]] the complete assembly task: which parts, the mates, the file to create, what to "
+                       "check (interference, size)\n"
+                       "A worker sees only its own line. Keep the plan short: it is read by programs, not people.")
         if a.inputs:                # the agents it waits for: their reports and folders (open their parts there)
             prompt += "\n\nFinished before you (use their files, do not rebuild them):\n" + a.inputs
         if a.attempt > 1:           # a retry after a fault: go on from what the first attempt saved
@@ -819,7 +831,7 @@ class Bridge:
     def start_agents(self, items):
         if self.mgr is None:
             self.mgr = agentsmod.AgentManager(self.launch_agent, self.q, lang=self.lang,
-                                              max_parallel=self.max_agents(), on_finish=self.agent_finished)
+                                              max_parallel=self.max_agents())
         if not self.mgr.active():
             self.mgr.clear_finished()
             self.ag = {}
@@ -831,16 +843,19 @@ class Bridge:
         except Exception as e:
             log(f"worker start failed: {e!r}"[:200])
 
-    def agent_finished(self, a):
-        """An agent ended for good: close its hidden, saved documents so they do not pile up in SolidWorks (each
-        costs memory; many of them is what crashed the tab before). Its files stay on disk."""
-        if not a.work:
+    def close_agent_docs(self, agents):
+        """Every agent of the batch has ended: close their hidden, saved documents so they do not pile up in
+        SolidWorks. Only now, one folder after the other through the worker - closing a document while another
+        agent worked in the same SolidWorks crashed it (live 2026-12-09). Their files stay on disk."""
+        dirs = [a.get("work") for a in agents if a.get("work")]
+        if not dirs:
             return
 
         def go():
             import swx
-            r = swx.call("close", ["--under", a.work])
-            log(f"agent {a.id} close: {str(r.get('result'))[:200]}")
+            for d in dirs:
+                r = swx.call("close", ["--under", d])
+                log(f"close {d}: {str(r.get('result'))[:200]}")
         threading.Thread(target=go, daemon=True).start()
 
     # ---- the worker's watchdog
@@ -1565,6 +1580,7 @@ class Bridge:
             elif act == "give_up":
                 self.sys(self.t("wd_give_up"))
         elif kind == "agents_done":
+            self.close_agent_docs(p)
             self.agent_report = agentsmod.results_message(p, self.lang)
             self.sys(self.t("agents_report") + " " + self.t("agents_tokens",
                                                              k=sum(a.get("tokens", 0) for a in p) // 1000))
