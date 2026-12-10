@@ -7,7 +7,8 @@ PLAN = {"name": "planetary 1:5", "globals": {"m": 2, "Z_RING": 48},
                   "ring": {"file": "ring.SLDPRT", "accept": {"volume_mm3": 56156, "tol_pct": 1}}},
         "assembly": {"file": "box.SLDASM",
                      "accept": {"interference": {"designed": ["PLANET-1 / PIN-1"]},
-                                "motion": {"spec": "SUN-1:CARRIER-1=0.2", "angles": [15, 40]}}}}
+                                "motion": {"spec": "SUN-1:CARRIER-1=0.2", "angles": [15, 40]},
+                                "travel": {"none": "gears turn without end"}}}}
 
 
 def test_validate_catches_a_plan_without_acceptance():
@@ -78,3 +79,53 @@ def test_unspoken_expectations_are_judged_in_the_users_words():
     assert lines[0].startswith("[Fail]") and lines[1].startswith("[Fail] expected: nothing collides")
     assert lines[2].startswith("[Warn] expected: looks like") and lines[3].startswith("[Pass] expected: the gears")
     assert "- the gears turn together (motion)" in bp.show(plan, "en")
+
+
+# ---- 2026-12-10 vise: a screw drive and travel limits, for anything that moves ---------------------------------
+VISE = {"parts": {"jaw": {"file": "JAW.SLDPRT", "agent": "jaw", "accept": {"volume_mm3": 260317}}},
+        "assembly": {"file": "VISE.SLDASM",
+                     "accept": {"interference": {"designed": []},
+                                "motion": {"linear": [{"driver": "SCREW-1", "follower": "JAW-1", "mm_per_turn": 3,
+                                                       "axis": "x", "center_mm": [0, 0, 45]}]},
+                                "travel": [{"part": "JAW-1", "axis": "x", "range": [43, 143]}]}}}
+
+
+def test_a_moving_assembly_must_give_travel_limits():
+    import copy
+    plan = copy.deepcopy(VISE)
+    assert bp.validate(plan) == []
+    del plan["assembly"]["accept"]["travel"]
+    assert any("give travel limits" in p for p in bp.validate(plan))
+    plan["assembly"]["accept"]["travel"] = [{"part": "JAW-1", "axis": "x"}]
+    assert any("needs part, axis, range" in p for p in bp.validate(plan))
+    plan["assembly"]["accept"]["motion"] = {"none": "static"}
+    del plan["assembly"]["accept"]["travel"]
+    assert bp.validate(plan) == []                                # nothing moves: no limits needed
+
+
+def test_screw_drive_and_travel_are_judged_and_never_silently_pass():
+    acc = VISE["assembly"]["accept"]
+    base = {"held_ok": True, "mate_errors": [], "interference": {"pairs": 0, "rows": []}}
+    rows = bp.judge_assembly(acc, dict(base))
+    assert bp.verdict(rows) == "incomplete"                       # not run = not checked
+    res = dict(base, linear=[{"ok": False, "problems": ["SCREW-1 -> JAW-1: 1.000 mm per turn, expected 3"],
+                              "measured_mm_per_turn": 1.0}],
+               travel=[{"ok": False, "problems": ["JAW-1: no stop past 143: dragged on to 148.00"]}])
+    rows = bp.judge_assembly(acc, res)
+    bad = [r["got"] for r in rows if r["status"] == "fail"]
+    assert bp.verdict(rows) == "fail" and any("1.000 mm per turn" in b for b in bad)
+    assert any("no stop past 143" in b for b in bad)
+    res["linear"][0] = {"ok": True, "problems": [], "measured_mm_per_turn": 3.0}
+    res["travel"][0] = {"ok": True, "problems": []}
+    assert bp.verdict(bp.judge_assembly(acc, res)) == "pass"
+
+
+def test_gate_finds_parts_in_the_agents_own_folder(tmp_path):
+    proj = tmp_path / "vise"
+    (tmp_path / "agents" / "jaw").mkdir(parents=True)
+    proj.mkdir()
+    (tmp_path / "agents" / "jaw" / "JAW.SLDPRT").write_text("x")
+    plan = dict(VISE, _dir=str(proj))
+    got = bp.path_of(plan, "JAW.SLDPRT", "jaw")
+    assert got == str(tmp_path / "agents" / "jaw" / "JAW.SLDPRT")
+    assert bp.path_of(plan, "JAW.SLDPRT") == str(proj / "JAW.SLDPRT")      # no agent named: the plan's folder

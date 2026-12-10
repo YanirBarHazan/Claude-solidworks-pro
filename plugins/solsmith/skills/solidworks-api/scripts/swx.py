@@ -7,7 +7,7 @@
     python swx.py save [--doc PATH]
     python swx.py snapshot [--doc PATH] [--out X.png] [--view iso|front|top|right]
     python swx.py run my_script.py [--background] [--timeout S]
-    python swx.py asm_check [--interference] [--motion DRIVER:FOLLOWER=RATIO,...] [--full] [--doc PATH]   held, mate errors, motion
+    python swx.py asm_check [--interference] [--motion DRIVER:FOLLOWER=RATIO,...] [--travel PART:AXIS:MIN:MAX] [--full] [--doc PATH]   held, mate errors, motion, travel
     python swx.py gate --plan PLAN.json [--only NAME] [--lang he|en]   acceptance gate of a build plan (no tokens)
     python swx.py release_check [--quick] [--props A,B] [--out DIR] [--lang he|en] [--doc PATH]   pre-release card
     python swx.py bom [--out FILE.xlsx] [--props A,B] [--lang he|en] [--doc PATH]   BOM of an assembly to Excel

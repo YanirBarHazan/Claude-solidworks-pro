@@ -52,6 +52,22 @@ _ORDER = itertools.count()      # arrival order inside one priority
 NO_CLOSE = re.compile(r"\b(CloseDoc|CloseAllDocuments|QuitDoc|close_out_docs)\s*\(")   # not in agents' scripts
 
 
+def forget_user_modules(script_path):
+    """The warm worker keeps every imported module. A script that imports its own helper (matelib.py next to it)
+    got the OLD copy after the helper was edited (live 2026-12-10: a fix 'did nothing' until importlib.reload).
+    Before each run, drop modules loaded from the script's folder or below it - never the skill's own."""
+    root = os.path.normcase(os.path.dirname(os.path.abspath(script_path)))
+    if root == os.path.normcase(HERE):
+        return []
+    gone = []
+    for name, m in list(sys.modules.items()):
+        f = getattr(m, "__file__", None)
+        if f and os.path.normcase(os.path.abspath(f)).startswith(root + os.sep):
+            sys.modules.pop(name, None)
+            gone.append(name)
+    return gone
+
+
 def r3(v, k=MM):
     return [round(x * k, 4) for x in v]
 
@@ -503,6 +519,42 @@ class Worker:
         else:
             out["motion"] = ("not checked: a mechanism is done only after --motion DRIVER:FOLLOWER=RATIO,... "
                              "shows the parts turn as designed")
+        if "--travel" in rest:               # PART:AXIS:MIN:MAX[:slide|turn] - reaches both ends, stops, clears
+            t = asmtools.parse_travel(rest[rest.index("--travel") + 1])
+            o = self._opts(rest, ("--center",))
+            out["travel"] = asmtools.travel_check(
+                self.sw, doc, t["part"], t["axis"], t["range"], kind=t["kind"],
+                center_mm=tuple(float(v) for v in o.get("--center", "0,0,0").split(",")),
+                interference="--interference" in rest)
+        return out
+
+    def _moves(self, path, acc):
+        """The plan's screw drives and travel limits, measured (asmtools.linear_check / travel_check). Each part is
+        put back where it was. -> {"linear": [...], "travel": [...]}; an error is that item's problem, not a crash."""
+        mo = acc.get("motion") if isinstance(acc.get("motion"), dict) else {}
+        if not mo.get("linear") and not isinstance(acc.get("travel"), list):
+            return {}
+        import asmtools
+        doc, _ = self.target(["--doc", path])
+        designed = tuple((acc.get("interference") or {}).get("designed", []))
+        out = {"linear": [], "travel": []}
+        for ln in mo.get("linear") or []:
+            try:
+                out["linear"].append(asmtools.linear_check(
+                    self.sw, doc, ln["driver"], ln["follower"], float(ln["mm_per_turn"]),
+                    asmtools.axis_of(ln["axis"]), tuple(ln.get("center_mm", (0, 0, 0))),
+                    slide_axis=asmtools.axis_of(ln["slide_axis"]) if ln.get("slide_axis") else None))
+            except Exception as e:
+                out["linear"].append({"ok": False, "problems": [f"{ln.get('driver')}: {e!r}"[:200]]})
+        tr = acc.get("travel")
+        for t in tr if isinstance(tr, list) else []:
+            try:
+                out["travel"].append(asmtools.travel_check(
+                    self.sw, doc, t["part"], asmtools.axis_of(t["axis"]), tuple(float(v) for v in t["range"]),
+                    kind=t.get("kind", "slide"), center_mm=tuple(t.get("center_mm", (0, 0, 0))),
+                    interference="interference" in acc, designed=designed))
+            except Exception as e:
+                out["travel"].append({"ok": False, "problems": [f"{t.get('part')}: {e!r}"[:200]]})
         return out
 
     # ---------- acceptance gate (read-only) ----------
@@ -522,7 +574,7 @@ class Worker:
             if only and only != name:
                 continue
             swctl.step(f"measuring {name}", k + 1, len(parts))
-            path = buildplan.path_of(plan, p.get("file", ""))
+            path = buildplan.path_of(plan, p.get("file", ""), p.get("agent"))
             if not os.path.exists(path):
                 rows += buildplan.judge_part(name, p.get("accept") or {}, None, None)
                 continue
@@ -530,7 +582,7 @@ class Worker:
             rows += buildplan.judge_part(name, p.get("accept") or {}, self.size(doc) or {}, self.errors(doc))
         asm = plan.get("assembly")
         if asm and only in (None, "assembly"):
-            path = buildplan.path_of(plan, asm.get("file", ""))
+            path = buildplan.path_of(plan, asm.get("file", ""), asm.get("agent"))
             acc = asm.get("accept") or {}
             if not os.path.exists(path):
                 rows += buildplan.judge_assembly(acc, None)
@@ -543,7 +595,9 @@ class Worker:
                     a += ["--motion", mo["spec"], "--axis", str(mo.get("axis", "z")),
                           "--angles", ",".join(str(x) for x in mo.get("angles", (15, 40))),
                           "--center", ",".join(str(x) for x in mo.get("center_mm", (0, 0, 0)))]
-                rows += buildplan.judge_assembly(acc, self.asm_check(a))
+                res = self.asm_check(a)
+                res.update(self._moves(path, acc))
+                rows += buildplan.judge_assembly(acc, res)
         if only is None:
             rows = buildplan.judge_expect(plan, rows) + rows
         return {"verdict": buildplan.verdict(rows), "rows": rows, "card": buildplan.card(rows, lang),
@@ -709,6 +763,7 @@ class Worker:
                 "close documents (other agents work in the same SolidWorks). Leave them open and saved: the tab "
                 "closes them when all agents have finished. To start over on a file, open it with --doc and "
                 "change it, or save under a new name.")
+        forget_user_modules(path)
         code = compile(source, path, "exec")
         self._before = self.mark()
         old_bg = c.BACKGROUND

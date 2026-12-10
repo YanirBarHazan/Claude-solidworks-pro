@@ -14,9 +14,18 @@ by Claude, checked by Python (zero tokens).
                              "motion": {"spec": "SUN-1:CARRIER-1=0.2,PLANET-1=-0.333", "axis": "z",
                                         "angles": [15, 40]}}}}
     A static assembly says so: "motion": {"none": "bracket, nothing moves"} - silence is not allowed.
+    A screw / rack drive: "motion": {"linear": [{"driver": "SCREW-1", "follower": "JAW-1", "mm_per_turn": 3,
+                                                  "axis": "x", "center_mm": [0, 0, 45]}]}
+    Everything that moves has limits, checked over the whole range (travel_check: reaches both ends, stops there,
+    clears every other part on the way):
+        "travel": [{"part": "JAW-1", "axis": "x", "range": [43, 143]},                     slide: origin, mm
+                   {"part": "LID-1", "axis": "y", "range": [0, 110], "kind": "turn", "center_mm": [0, 50, 20]}]
+    or "travel": {"none": "gears turn without end"} - a moving assembly must say one or the other.
 
 Files are relative to the plan's folder. Why (2026-12-09): every acceptance value of the gearbox lived only in
 agent task text; agents printed a 13 % volume miss and saved, and nobody ran interference or motion before "done".
+"travel" (2026-12-10 vise): the moving jaw could be dragged out of the body and through solid parts, and
+interference was checked only where the jaw happened to sit; the screw drive could not be checked at all.
 "expect" (2026-12-10): the user expected the gears to move together and not to collide, and never said so; the
 build checked neither. Claude writes those unspoken expectations down before building, the user sees them in the
 plan, and the gate judges each one through its check - or marks it "manual" (not checked, a person looks).
@@ -31,10 +40,10 @@ import os
 import sys
 
 PART_KEYS = {"volume_mm3", "tol_pct", "bbox_mm", "bbox_tol_mm", "bodies", "rebuild_errors"}
-ASM_KEYS = {"held", "mate_errors", "interference", "motion"}
+ASM_KEYS = {"held", "mate_errors", "interference", "motion", "travel"}
 # expect[].check -> the gate rows it reads (by the end of the row's name); "manual" = a person looks
 EXPECT_CHECKS = {"motion": ("assembly: motion",), "interference": ("assembly: interference",),
-                 "held": ("assembly: held by mates",), "mates": ("assembly: mate errors",),
+                 "held": ("assembly: held by mates",), "travel": ("assembly: travel",), "mates": ("assembly: mate errors",),
                  "volume": (": volume",), "size": (": size",), "bodies": (": bodies",),
                  "rebuild": (": rebuild errors",), "manual": ()}
 TAGS = {"he": {"pass": "[תקין]", "fail": "[נכשל]", "not_checked": "[אזהרה]", "info": "[מידע]"},
@@ -57,8 +66,21 @@ def load(path):
     return plan
 
 
-def path_of(plan, rel):
-    return rel if os.path.isabs(rel) else os.path.join(plan.get("_dir", ""), rel)
+def path_of(plan, rel, agent=None):
+    """A file of the plan. Not there and the piece names its agent: the agent's own folder (<save>/agents/<agent>,
+    up to 3 levels above the plan) - live 2026-12-10, agents save in their own folders as they are told, the plan
+    named its own folder, and the gate called every part missing."""
+    p = rel if os.path.isabs(rel) else os.path.join(plan.get("_dir", ""), rel)
+    if os.path.exists(p) or not agent or not rel:
+        return p
+    safe = "".join(ch for ch in agent if ch.isalnum() or ch in "-_ ").strip().replace(" ", "_")
+    d = plan.get("_dir", "")
+    for _ in range(4):
+        q = os.path.join(d, "agents", safe, os.path.basename(rel))
+        if os.path.exists(q):
+            return q
+        d = os.path.dirname(d)
+    return p
 
 
 def validate(plan):
@@ -91,14 +113,33 @@ def validate(plan):
         mo = acc.get("motion")
         if mo is None:
             probs.append('assembly: no motion acceptance - give motion.spec, or {"none": "why nothing moves"}')
-        elif not (isinstance(mo, dict) and (mo.get("none") or ":" in str(mo.get("spec", "")))):
-            probs.append("assembly: motion.spec must be DRIVER:FOLLOWER=RATIO,...")
+        elif not (isinstance(mo, dict) and (mo.get("none") or ":" in str(mo.get("spec", "")) or mo.get("linear"))):
+            probs.append("assembly: motion.spec must be DRIVER:FOLLOWER=RATIO,... (or motion.linear for a screw)")
+        for i, ln in enumerate((mo or {}).get("linear") or [] if isinstance(mo, dict) else []):
+            if not (isinstance(ln, dict) and ln.get("driver") and ln.get("follower") and ln.get("mm_per_turn")
+                    and ln.get("axis")):
+                probs.append(f"assembly: motion.linear {i + 1} needs driver, follower, mm_per_turn, axis")
+        moving = isinstance(mo, dict) and not mo.get("none")
+        tr = acc.get("travel")
+        if moving and tr is None:
+            probs.append('assembly: it moves, so give travel limits: travel [{"part", "axis", "range"}] for each '
+                         'moving part, or {"none": "why it has no ends"}')
+        elif isinstance(tr, list):
+            for i, t in enumerate(tr):
+                if not (isinstance(t, dict) and t.get("part") and t.get("axis")
+                        and isinstance(t.get("range"), list) and len(t["range"]) == 2):
+                    probs.append(f"assembly: travel {i + 1} needs part, axis, range [min, max]")
+                elif t.get("kind", "slide") not in ("slide", "turn"):
+                    probs.append(f"assembly: travel {i + 1} kind must be slide or turn")
+        elif tr is not None and not (isinstance(tr, dict) and tr.get("none")):
+            probs.append('assembly: travel must be a list, or {"none": "why"}')
     for i, e in enumerate(plan.get("expect") or []):
         if not isinstance(e, dict) or not e.get("text"):
             probs.append(f"expect {i + 1}: needs text (the user's expectation in their words)")
         elif e.get("check") not in EXPECT_CHECKS:
             probs.append(f"expect {i + 1} ({e['text']}): check must be one of {sorted(EXPECT_CHECKS)}")
-        elif e["check"] == "motion" and not ((asm or {}).get("accept") or {}).get("motion", {}).get("spec"):
+        elif e["check"] == "motion" and not any(((asm or {}).get("accept") or {}).get("motion", {}).get(k)
+                                                 for k in ("spec", "linear")):
             probs.append(f"expect {i + 1} ({e['text']}): needs assembly.accept.motion.spec")
     return probs
 
@@ -178,7 +219,7 @@ def judge_assembly(acc, res):
                              "fail" if bad else "pass"))
     if isinstance(acc.get("motion"), dict) and acc["motion"].get("none"):
         rows.append(_row("assembly: motion", "static", acc["motion"]["none"], "info"))
-    elif "motion" in acc:
+    elif "motion" in acc and acc["motion"].get("spec"):
         mo = res.get("motion")
         if not isinstance(mo, dict):
             rows.append(_row("assembly: motion", acc["motion"].get("spec"), "-", "not_checked"))
@@ -187,6 +228,29 @@ def judge_assembly(acc, res):
                              "; ".join(mo.get("problems") or []) or ("as designed" + (
                                  f" (driven by {mo['driver']}: {mo['note']})" if mo.get("note") else "")),
                              "pass" if mo.get("ok") else "fail"))
+    if isinstance(acc.get("motion"), dict):
+        got = res.get("linear") or []
+        for i, ln in enumerate(acc["motion"].get("linear") or []):
+            want = f"{ln.get('driver')} -> {ln.get('follower')} {ln.get('mm_per_turn')} mm/turn"
+            r = got[i] if i < len(got) and isinstance(got[i], dict) else None
+            if r is None:
+                rows.append(_row("assembly: motion", want, "-", "not_checked"))
+            else:
+                rows.append(_row("assembly: motion", want, "; ".join(r.get("problems") or [])
+                                 or f"{r.get('measured_mm_per_turn')} mm/turn", "pass" if r.get("ok") else "fail"))
+    tr = acc.get("travel")
+    if isinstance(tr, dict) and tr.get("none"):
+        rows.append(_row("assembly: travel", "no ends", tr["none"], "info"))
+    elif isinstance(tr, list):
+        got = res.get("travel") or []
+        for i, t in enumerate(tr):
+            want = f"{t.get('part')} {t.get('range')} {t.get('kind', 'slide')}: reaches both ends, stops, clears"
+            r = got[i] if i < len(got) and isinstance(got[i], dict) else None
+            if r is None:
+                rows.append(_row("assembly: travel", want, "-", "not_checked"))
+            else:
+                rows.append(_row("assembly: travel", want, "; ".join(r.get("problems") or []) or "yes",
+                                 "pass" if r.get("ok") else "fail"))
     return rows
 
 

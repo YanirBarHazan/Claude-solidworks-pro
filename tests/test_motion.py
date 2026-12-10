@@ -184,3 +184,83 @@ def test_rebase_and_moved_alone_are_pure(at):
     rows = [{"angle": 15, "followers": {"C": 0.0, "R": 0.0}, "problems": ["C turned 0.00 deg, expected 3"]}]
     assert at.moved_alone(rows, {"C": 0.2, "R": 0})
     assert not at.moved_alone([{"angle": 15, "followers": {"C": 3.0}, "problems": []}], {"C": 0.2})
+
+
+# ---- 2026-12-10 vise: screw drive, travel limits, interference over the whole range -----------------------------
+def vise(at, monkeypatch, pitch=3.0, stop=(43.0, 143.0), itf_from=None):
+    """A screw (turns about x through (0,0,45)) drives a jaw along x: pitch mm per turn. stop=(lo, hi) clamps the
+    jaw like a limit mate (None = tonight: it slides on forever). itf_from: jaw x past which it hits the body."""
+    screw, jaw = Comp("SCREW-1"), Comp("JAW-1", origin=(93, 0, 0))
+    s0, j0 = list(screw.data), list(jaw.data)
+    ax = (1, 0, 0)
+
+    def clamp(x):
+        return x if stop is None else min(max(x, stop[0]), stop[1])
+
+    def solve(c, arr):
+        if c is screw:                  # steps < 180 deg: add them up like a solver keeps the real angle
+            ang = (jaw.data[9] / 1e-3 - 93) / pitch * 360.0 + at.turn(screw.data, arr, ax)
+            x = clamp(93 + pitch * ang / 360.0)
+            ang = (x - 93) / pitch * 360.0
+            screw.data = at.rotated(s0, ax, (0, 0, 45), ang)
+        else:
+            x = clamp(arr[9] / 1e-3)
+            screw.data = at.rotated(s0, ax, (0, 0, 45), (x - 93) / pitch * 360.0)
+        jaw.data = j0[:9] + [x * 1e-3, 0, 0] + j0[12:]
+        return True
+    screw.solver = jaw.solver = solve
+    comps = {"SCREW-1": screw, "JAW-1": jaw}
+    asm = types.SimpleNamespace(GetComponents=lambda top: list(comps.values()))
+    monkeypatch.setattr(at, "T", lambda o, iface: asm if iface == "IAssemblyDoc" else o)
+    monkeypatch.setattr(at, "interferences", lambda a: (
+        [(frozenset({"JAW-1", "BODY-1"}), 120.0)] if itf_from is not None and jaw.data[9] / 1e-3 > itf_from else []))
+    doc = types.SimpleNamespace(GraphicsRedraw2=lambda: None)
+    sw = types.SimpleNamespace(GetMathUtility=lambda: types.SimpleNamespace(CreateTransform=lambda arr: arr))
+    return sw, doc, comps
+
+
+def test_travel_with_stops_passes_and_puts_the_part_back(at, monkeypatch):
+    sw, doc, comps = vise(at, monkeypatch)
+    out = at.travel_check(sw, doc, "JAW-1", (1, 0, 0), (43, 143))
+    assert out["ok"], out["problems"]
+    assert out["reached"]["past_hi"] == pytest.approx(143) and out["reached"]["past_lo"] == pytest.approx(43)
+    assert comps["JAW-1"].data[9] == pytest.approx(0.093)
+
+
+def test_travel_without_stops_fails_like_tonights_jaw(at, monkeypatch):
+    sw, doc, _ = vise(at, monkeypatch, stop=None)
+    out = at.travel_check(sw, doc, "JAW-1", (1, 0, 0), (43, 143))
+    assert not out["ok"] and any("no stop past 143" in p for p in out["problems"])
+    assert any("no stop past 43" in p for p in out["problems"])
+
+
+def test_travel_finds_a_collision_away_from_where_the_part_sits(at, monkeypatch):
+    sw, doc, _ = vise(at, monkeypatch, itf_from=130)
+    out = at.travel_check(sw, doc, "JAW-1", (1, 0, 0), (43, 143))
+    assert not out["ok"] and any("JAW-1 at 143" in p and "BODY-1 / JAW-1" in p for p in out["problems"])
+    out = at.travel_check(sw, doc, "JAW-1", (1, 0, 0), (43, 143), designed=("JAW-1 / BODY-1",))
+    assert out["ok"], out["problems"]
+
+
+def test_travel_that_cannot_reach_its_end(at, monkeypatch):
+    sw, doc, _ = vise(at, monkeypatch, stop=(43, 120))
+    out = at.travel_check(sw, doc, "JAW-1", (1, 0, 0), (43, 143))
+    assert any("cannot reach 143" in p for p in out["problems"])
+
+
+def test_linear_check_measures_the_pitch(at, monkeypatch):
+    sw, doc, _ = vise(at, monkeypatch, pitch=3.0)
+    out = at.linear_check(sw, doc, "SCREW-1", "JAW-1", 3, (1, 0, 0), (0, 0, 45))
+    assert out["ok"], out["problems"]
+    assert out["measured_mm_per_turn"] == pytest.approx(3.0, rel=1e-3)
+    sw, doc, _ = vise(at, monkeypatch, pitch=1.0)            # tonight's mate: 1 mm per turn
+    out = at.linear_check(sw, doc, "SCREW-1", "JAW-1", 3, (1, 0, 0), (0, 0, 45))
+    assert not out["ok"] and "1.000 mm per turn, expected 3" in out["problems"][0]
+
+
+def test_parse_travel(at):
+    assert at.parse_travel("JAW-1:x:143:43") == {"part": "JAW-1", "axis": (1, 0, 0), "range": (43.0, 143.0),
+                                                 "kind": "slide"}
+    assert at.parse_travel("LID-1:0,1,0:0:110:turn")["kind"] == "turn"
+    with pytest.raises(ValueError):
+        at.parse_travel("JAW-1:x:43")

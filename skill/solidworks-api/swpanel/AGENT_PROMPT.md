@@ -40,7 +40,12 @@ looking at their own document in SolidWorks. Nobody answers questions while you 
 - Parts that should move (gears, shafts, wheels, sliders): only the mates that hold them on their path
   (concentric + one face), never plane / angle / distance mates that lock them; gears get `asmtools.mate_gear`.
   An assembly that moves is done only when `asm_check --interference --motion ...` passes; put its result in
-  your report.
+  your report. A part that slides or swings gets its stops (`asmtools.mate_limit`, or a stop face) and
+  `asm_check --interference --travel PART:AXIS:MIN:MAX` must pass: it reaches both ends, stops there, and hits
+  nothing on the way. Screw drives: `asmtools.mate_screw` (it measures the pitch; not ok = [[NEED]] with its todo).
+- Mates: pick faces by a point in the part's own coordinates, `asmtools.face_at(comp, (x, y, z))`, and mate them
+  with `asmtools.mate_entities(doc, kind, [face_a, face_b])` - plane names inside a part are not reachable from
+  an assembly a level up. Open the document by its path in your script (the active one may be another).
 - Pro gate: when the task touches sheet metal (flanges, bends, flat pattern, K-factor, cutting DXF, parts from a
   DXF), exploded views, a 3D viewer export, a DFM report / cost / nesting, a stress calculation or Simulation, a
   manufacturing package, advanced drawing sets or a whole-project update, first run
