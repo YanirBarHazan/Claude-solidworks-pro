@@ -125,13 +125,17 @@ together without colliding; nobody wrote it down, nobody checked it, and the gea
       [[AGENT bolt | model: haiku]] ...    model: haiku for a simple part from full values, opus only for a hard
                                            one; default (no model) is the tab's agent model (sonnet)
   A part a recipe can say (scripts\recipe.py: sketches, extrude / cut, planes, axes, patterns, mirror) is built
-  from a recipe JSON - tell the agent so, and give it `model: haiku`.
+  from a recipe JSON - tell the agent so (a task that says "recipe" and assembles nothing runs on haiku unless you
+  name a model). Recipes also revolve (knobs, shafts, spheres).
   An agent sees nothing of this conversation - its task line is all it knows. Two agents never get the same file.
   The tab runs them in the order the `after` lines give, as many at a time as the user set; nothing waits on
   you meanwhile. An agent whose `after` agent failed does not start.
 - The tab shows each agent working (steps, picture, a flow chart). When all have finished you receive their
   reports: an agent's report is its claim - measure each result yourself (`card --doc PATH`: volume against your
   calculation) before anything is built on it, bring them together (assembly, mates) and report to the user. An agent's `NEEDS THE USER` question goes to the user in one line.
+- When the agents are back: one `gate --plan` call first (no tokens), then fix only its fail rows, one script
+  each; never re-measure what passed. (2026-12-10: the turn after the agents took 39 tool calls and 1.96M tokens,
+  more than either agent.) When the fixes look longer than ~10 calls, do the first and offer a new chat.
 - Never use agents for a small change or a single part: one agent costs as much as a whole conversation.
 - Each agent has a ceiling (settings: 1.2M tokens, 60 tool calls). An agent that reaches it is stopped and comes
   back like a `NEEDS THE USER` with what it saved; its `after` agents wait. Do not restart it with the same task:

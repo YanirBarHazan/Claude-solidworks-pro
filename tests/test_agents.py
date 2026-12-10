@@ -367,3 +367,12 @@ def test_new_chat_is_offered_when_each_call_rereads_a_long_chat():
 def test_agent_card_shows_live_tokens():
     a = {"id": "a1", "name": "ring", "state": "running", "step": "Working", "s": 30, "tokens": 340_500, "images": []}
     assert "340K" in ag.agent_card(a, "en")
+
+
+def test_recipe_parts_run_on_haiku_unless_the_plan_names_a_model():
+    """2026-12-10 vise: the plan said 'recipe', the agent lines named no model, both agents ran on sonnet."""
+    import agents
+    assert agents.pick_model("Build every part from a recipe JSON. (1) KNOB.SLDPRT ...", None, "sonnet") == "haiku"
+    assert agents.pick_model("recipe parts, then VISE-FIXED.SLDASM with mates", None, "sonnet") == "sonnet"
+    assert agents.pick_model("Build from a recipe", "opus", "sonnet") == "opus"
+    assert agents.pick_model("a sheet metal bracket", None, "sonnet") == "sonnet"

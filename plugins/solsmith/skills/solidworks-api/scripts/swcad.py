@@ -485,6 +485,24 @@ class PartBuilder:
     def cut(self, sketch, depth, name, reverse=False, mode="blind"):
         return self._extrude(sketch, depth, reverse, True, mode, name)
 
+    def revolve(self, sketch, name, angle=360, cut=False):
+        """Revolve (or cut-revolve) a closed profile about the ONE centerline in its sketch (sketch.centerline).
+        The angle is not linked to a global. Shafts, knobs, spheres, rings: a profile of lines and arcs."""
+        if self.declare(name, ["revolve", sketch, str(angle), bool(cut)]):
+            return self.feat(name)
+        import math
+        self.doc.ClearSelection2(True)
+        self.feat(sketch).Select2(False, 0)
+        f = self.doc.FeatureManager.FeatureRevolve2(True, True, False, bool(cut), False, False, 0, 0,
+                                                    math.radians(self.val(angle)), 0, False, False, 0, 0, 0, 0, 0,
+                                                    True, True, True)
+        if f is None:
+            raise RuntimeError(f"revolve {name} failed: the profile of {sketch} must be closed, on one side of "
+                               f"its single centerline (it may touch it, never cross it)")
+        f = T(f, "IFeature")
+        f.Name = name
+        return f
+
     # ---------- Hole Wizard, feature pattern, mirror ----------
     def hole_wizard(self, name, pos_sketch, face_point, size, diameter, kind="clearance", depth=None, point_index=0):
         """A standard (ISO) Hole Wizard hole: the tree shows a real hole feature and drawings get its callout.
@@ -1040,6 +1058,44 @@ class _Sketch:
             if sm.CreateLine(x1 * MM, y1 * MM, 0, x2 * MM, y2 * MM, 0) is None:
                 raise RuntimeError(f"line {i} failed in {self.name}")
         sm.AddToDB = False
+
+    def _direct(self, make, what):
+        sm = self.pb.doc.SketchManager
+        sm.AddToDB = True          # direct mode merges coincident endpoints into one closed profile
+        try:
+            if make(sm) is None:
+                raise RuntimeError(f"{what} failed in {self.name}")
+        finally:
+            sm.AddToDB = False
+
+    def line(self, x1, y1, x2, y2):
+        """A line of a profile (mm, not dimension-linked - like polygon)."""
+        self.calls.append(["line", str(x1), str(y1), str(x2), str(y2)])
+        if self.dry:
+            return
+        v = [self.pb.val(a) * MM for a in (x1, y1, x2, y2)]
+        self._direct(lambda sm: sm.CreateLine(v[0], v[1], 0, v[2], v[3], 0), "line")
+
+    def centerline(self, x1, y1, x2, y2):
+        """The axis of a revolve (one per sketch)."""
+        self.calls.append(["centerline", str(x1), str(y1), str(x2), str(y2)])
+        if self.dry:
+            return
+        v = [self.pb.val(a) * MM for a in (x1, y1, x2, y2)]
+        self._direct(lambda sm: sm.CreateCenterLine(v[0], v[1], 0, v[2], v[3], 0), "centerline")
+
+    def arc(self, cx, cy, r, a0, a1):
+        """An arc of a profile: centre, radius, from angle a0 to a1 (deg, counter-clockwise; not linked)."""
+        self.calls.append(["arc", str(cx), str(cy), str(r), str(a0), str(a1)])
+        if self.dry:
+            return
+        import math
+        x, y, R = (self.pb.val(a) for a in (cx, cy, r))
+        t0, t1 = (math.radians(self.pb.val(a)) for a in (a0, a1))
+        p0 = (x + R * math.cos(t0), y + R * math.sin(t0))
+        p1 = (x + R * math.cos(t1), y + R * math.sin(t1))
+        self._direct(lambda sm: sm.CreateArc(x * MM, y * MM, 0, p0[0] * MM, p0[1] * MM, 0, p1[0] * MM, p1[1] * MM,
+                                             0, 1), "arc")
 
     def circle(self, cx, cy, d):
         self.calls.append(["circle", str(cx), str(cy), str(d)])

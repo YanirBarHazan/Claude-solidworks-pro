@@ -427,11 +427,32 @@ def agent_card(a, lang="he"):
             f'<div class="ast">{_esc(now)}{secs}</div></div>')
 
 
+RECIPE_ONLY = re.compile(r"recipe", re.I)
+ASSEMBLY = re.compile(r"\.sldasm|\bassembl|\bmate", re.I)
+
+
+def pick_model(task, model, default):
+    """The model an agent runs on. A task that builds parts from recipes and assembles nothing gets haiku when the
+    plan names none (2026-12-10 vise: the plan said 'recipe', the agent lines named no model, and both agents ran
+    on the default - the same tokens at about 3x the price). An explicit `model:` always wins."""
+    if model:
+        return model
+    if RECIPE_ONLY.search(task or "") and not ASSEMBLY.search(task or ""):
+        return "haiku"
+    return default
+
+
+GATE_FIRST = ("(First, if a build plan names these parts: one `gate --plan PLAN` call measures them all at no token "
+              "cost - fix only its fail rows, each in one script, and never re-measure what passed. An agent that "
+              "stopped short left its files in its folder: go on from them. If the fixes look longer than ~10 tool "
+              "calls, do one and offer the user a new chat for the rest.)")
+
+
 def results_message(agents, lang="he"):
     """What the main Claude is told when the batch has finished: each agent's report, its pictures and questions."""
     head = "הסוכנים סיימו. בדוק כל תוצאה במדידה, אחד אותן והשב לי:" if lang == "he" else \
         "The agents have finished. Check each result with a measurement, bring them together and report to me:"
-    lines = [head]
+    lines = [head, GATE_FIRST]
     for a in agents:
         state = "stopped short, needs the user" if a["state"] == "done" and a.get("need") else a["state"]
         task = a["task"] if len(a["task"]) <= TASK_ECHO else a["task"][:TASK_ECHO].rstrip() + " ..."
