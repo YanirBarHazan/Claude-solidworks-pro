@@ -140,7 +140,9 @@ def judge_assembly(acc, res):
             rows.append(_row("assembly: motion", acc["motion"].get("spec"), "-", "not_checked"))
         else:
             rows.append(_row("assembly: motion", acc["motion"].get("spec"),
-                             "; ".join(mo.get("problems") or []) or "as designed", "pass" if mo.get("ok") else "fail"))
+                             "; ".join(mo.get("problems") or []) or ("as designed" + (
+                                 f" (driven by {mo['driver']}: {mo['note']})" if mo.get("note") else "")),
+                             "pass" if mo.get("ok") else "fail"))
     return rows
 
 

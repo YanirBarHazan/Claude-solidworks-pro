@@ -73,19 +73,32 @@ class Comp:
         return self.solver(self, x)
 
 
-def gearbox(at, locked):
-    """Sun drives carrier (0.2) and planet spin (-1/3); ring fixed. locked=True: tonight's plane mates."""
+def gearbox(at, locked, alone=(), noise=False):
+    """Sun drives carrier (0.2) and planet spin (-1/3); ring fixed. locked=True: tonight's plane mates. alone: parts
+    that, dragged, move by themselves (live 2026-12-10: the sun did, the carrier drove the train). noise: the
+    planet's X and Y rows pick up 1e-9 z noise that flips which one looks 'most square' (the live 90 deg jumps)."""
     comps = {n: Comp(n) for n in ("SUN-1", "CARRIER-1", "PLANET-1", "RING-1")}
+    comps["PLANET-1"].data = xf(0, (30, 0, 0))
     start = {n: list(c.data) for n, c in comps.items()}
     ratios = at.planetary_ratios(12, 18, 48)
+    per_sun = {"SUN-1": 1.0, "CARRIER-1": ratios["carrier"], "PLANET-1": ratios["planet"], "RING-1": 0.0}
+    flip = [0]
 
     def solve(c, arr):
         if locked:
             return True
-        turn = at._delta(at.spin(start["SUN-1"], (0, 0, 1)), at.spin(arr, (0, 0, 1)))
         c.data = list(arr)
-        comps["CARRIER-1"].data = at.rotated(start["CARRIER-1"], (0, 0, 1), (0, 0, 0), turn * ratios["carrier"])
-        comps["PLANET-1"].data = at.rotated(start["PLANET-1"], (0, 0, 1), (0, 0, 0), turn * ratios["planet"])
+        if c.Name2 in alone:
+            return True
+        # the fake never turns a part 180 deg or more from its start in these tests
+        sun = at.turn(start[c.Name2], arr, (0, 0, 1)) / per_sun[c.Name2]
+        for n, o in comps.items():
+            if o is not c:
+                o.data = at.rotated(start[n], (0, 0, 1), (0, 0, 0), sun * per_sun[n])
+        if noise:
+            flip[0] ^= 1
+            d = comps["PLANET-1"].data
+            d[2], d[5] = (1e-9, 0.0) if flip[0] else (0.0, 1e-9)
         return True
     for c in comps.values():
         c.solver = solve
@@ -95,12 +108,12 @@ def gearbox(at, locked):
     return sw, doc, asm, comps, ratios
 
 
-def run(at, monkeypatch, locked, itf=()):
-    sw, doc, asm, comps, r = gearbox(at, locked)
+def run(at, monkeypatch, locked, itf=(), alone=(), noise=False, driver="SUN-1", expected=None):
+    sw, doc, asm, comps, r = gearbox(at, locked, alone, noise)
     monkeypatch.setattr(at, "T", lambda o, iface: asm if iface == "IAssemblyDoc" else o)
     monkeypatch.setattr(at, "interferences", lambda a: list(itf))
-    out = at.motion_check(sw, doc, "SUN-1", {"CARRIER-1": r["carrier"], "PLANET-1": r["planet"], "RING-1": 0},
-                          interference=bool(itf), designed=("PIN-1 / PLANET-1",))
+    exp = expected or {"CARRIER-1": r["carrier"], "PLANET-1": r["planet"], "RING-1": 0}
+    out = at.motion_check(sw, doc, driver, exp, interference=bool(itf), designed=("PIN-1 / PLANET-1",))
     return out, comps
 
 
@@ -109,6 +122,7 @@ def test_motion_check_passes_a_working_gearbox_and_puts_the_driver_back(at, monk
     assert out["ok"], out["problems"]
     assert out["rows"][-1]["followers"]["CARRIER-1"] == pytest.approx(8.0, abs=1e-3)
     assert at.spin(comps["SUN-1"].data, (0, 0, 1)) == pytest.approx(0, abs=1e-9)
+    assert out["driver"] == "SUN-1" and "note" not in out
 
 
 def test_motion_check_fails_tonights_locked_gearbox(at, monkeypatch):
@@ -121,3 +135,52 @@ def test_motion_check_reports_tooth_interference_but_not_designed_pairs(at, monk
     out, _ = run(at, monkeypatch, locked=False, itf=itf)
     assert not out["ok"]
     assert all("PLANET-1 / RING-1" in p and "PIN-1" not in p for p in out["problems"])
+
+
+def test_turn_keeps_one_row_through_noise(at):
+    """Live 2026-12-10: a planet's X and Y rows are both square to Z; picking 'the most square' anew each time
+    jumped 90 deg on 1e-9 noise. turn() measures the same row before and after."""
+    a = xf(0)
+    a[5] = 1e-12
+    b = at.rotated(xf(0), (0, 0, 1), (0, 0, 0), -25)
+    b[2] = 1e-9
+    assert at.turn(a, b, (0, 0, 1)) == pytest.approx(-25, abs=1e-6)
+
+
+def test_noisy_planet_rows_still_measure_right(at, monkeypatch):
+    out, _ = run(at, monkeypatch, locked=False, noise=True)
+    assert out["ok"], out["problems"]
+
+
+def test_follower_past_180_is_added_up_in_steps(at, monkeypatch):
+    """The carrier drives; the sun turns 5 x 40 = 200 deg, which a single before/after read calls -160."""
+    r = at.planetary_ratios(12, 18, 48)
+    exp = {"SUN-1": 1 / r["carrier"], "PLANET-1": r["planet"] / r["carrier"], "RING-1": 0}
+    out, _ = run(at, monkeypatch, locked=False, driver="CARRIER-1", expected=exp)
+    assert out["ok"], out["problems"]
+    assert out["rows"][-1]["followers"]["SUN-1"] == pytest.approx(200, abs=1e-3)
+
+
+def test_driver_alone_retries_with_a_part_on_the_line(at, monkeypatch):
+    """Live 2026-12-10: dragging the sun moved it alone (and so it 'hit' the planets); dragging the carrier drove
+    the train. The planet is off the line, so it is skipped as a driver even though it is listed first."""
+    r = at.planetary_ratios(12, 18, 48)
+    exp = {"PLANET-1": r["planet"], "CARRIER-1": r["carrier"], "RING-1": 0}
+    out, _ = run(at, monkeypatch, locked=False, alone=("SUN-1",), expected=exp)
+    assert out["ok"], out["problems"]
+    assert out["driver"] == "CARRIER-1" and "turned alone" in out["note"]
+    assert out["rows"][-1]["followers"]["SUN-1"] == pytest.approx(200, abs=1e-3)
+
+
+def test_driver_alone_with_nothing_else_to_drive_fails_clearly(at, monkeypatch):
+    out, _ = run(at, monkeypatch, locked=False, alone=("SUN-1", "CARRIER-1"))
+    assert not out["ok"]
+    assert "turned alone" in out["problems"][0] and any("also turned alone" in p for p in out["problems"])
+
+
+def test_rebase_and_moved_alone_are_pure(at):
+    assert at.rebase({"C": 0.2, "P": -1 / 3, "R": 0, "B": None}, "S", "C") == pytest.approx(
+        {"S": 5.0, "P": -5 / 3, "R": 0, "B": None})
+    rows = [{"angle": 15, "followers": {"C": 0.0, "R": 0.0}, "problems": ["C turned 0.00 deg, expected 3"]}]
+    assert at.moved_alone(rows, {"C": 0.2, "R": 0})
+    assert not at.moved_alone([{"angle": 15, "followers": {"C": 3.0}, "problems": []}], {"C": 0.2})

@@ -253,21 +253,42 @@ def rotated(data, axis, center_mm, deg):
     return [v for r in rows for v in r] + [o[i] + c[i] for i in range(3)] + list(data[12:16] or [1, 0, 0, 0])
 
 
-def spin(data, axis):
-    """Angle (deg, -180..180) of the component's axis that is most square to `axis`, measured about `axis`: compare
-    two of these to get how far a part turned (a planet's own spin too, its axis stays parallel)."""
+def _dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _square_row(data, axis):
+    """Index of the component axis (0=X, 1=Y, 2=Z) most square to `axis`. A part turning about a line parallel to
+    `axis` has TWO such rows; pick it once and keep it, or the angle jumps by 90 deg on numeric noise (live
+    2026-12-10)."""
+    k = _unit(axis)
+    return min(range(3), key=lambda i: abs(_dot(data[3 * i:3 * i + 3], k)))
+
+
+def spin(data, axis, row=None):
+    """Angle (deg, -180..180) of one of the component's axes (`row`, default the one most square to `axis`) about
+    `axis`, against a fixed assembly direction. Compare two with the SAME row (see turn()) to get how far a part
+    turned - a planet's own spin too, its axis stays parallel."""
     import math
     k = _unit(axis)
-    rows = [list(data[3 * i:3 * i + 3]) for i in range(3)]
-    r = min(rows, key=lambda v: abs(sum(a * b for a, b in zip(v, k))))
-    d = sum(a * b for a, b in zip(r, k))
+    if row is None:
+        row = _square_row(data, k)
+    r = list(data[3 * row:3 * row + 3])
+    d = _dot(r, k)
     u = [r[i] - d * k[i] for i in range(3)]
     # a fixed reference square to k: the assembly axis least aligned with k
-    ref = min(([1, 0, 0], [0, 1, 0], [0, 0, 1]), key=lambda e: abs(sum(a * b for a, b in zip(e, k))))
-    d = sum(a * b for a, b in zip(ref, k))
+    ref = min(([1, 0, 0], [0, 1, 0], [0, 0, 1]), key=lambda e: abs(_dot(e, k)))
+    d = _dot(ref, k)
     e1 = _unit([ref[i] - d * k[i] for i in range(3)])
     e2 = [k[1] * e1[2] - k[2] * e1[1], k[2] * e1[0] - k[0] * e1[2], k[0] * e1[1] - k[1] * e1[0]]
-    return math.degrees(math.atan2(sum(a * b for a, b in zip(u, e2)), sum(a * b for a, b in zip(u, e1))))
+    return math.degrees(math.atan2(_dot(u, e2), _dot(u, e1)))
+
+
+def turn(before, after, axis):
+    """How far (deg, -180..180) a component turned about `axis` between two Transform2.ArrayData - the same row
+    measured in both. Steps must stay under 180 deg for a follower; motion_check walks in small steps and adds."""
+    row = _square_row(before, axis)
+    return _delta(spin(before, axis, row), spin(after, axis, row))
 
 
 def _delta(a, b):
@@ -299,24 +320,54 @@ def judge_motion(driver_turned, followers, expected, tol=0.02):
     return probs
 
 
+def moved_alone(rows, expected):
+    """Pure: the driver turned but nothing that should move did, at every angle -> the drag did not go through the
+    mates (seen live 2026-12-10: SetTransformAndSolve2 on one part of a gear train moved it alone, while dragging
+    another part drove the whole train). Not the same failure as a locked driver."""
+    movers = [n for n, r in expected.items() if r is None or abs(r) > 1e-9]
+    if not movers or not rows:
+        return False
+    for r in rows:
+        if "followers" not in r or any("locked or blocked" in p for p in r.get("problems", [])):
+            return False
+        if any(abs(r["followers"].get(n, 0.0)) >= 0.05 for n in movers):
+            return False
+    return True
+
+
+def rebase(expected, old_driver, new_driver):
+    """Pure: the same mechanism seen from another driver. Ratios are turn / old driver's turn; divide by the new
+    driver's ratio. The old driver gets 1/ratio; 'must move' (None) and 'must stay' (0) keep their meaning."""
+    r = expected[new_driver]
+    out = {old_driver: 1.0 / r}
+    for n, v in expected.items():
+        if n != new_driver:
+            out[n] = v if v is None or v == 0 else v / r
+    return out
+
+
 def motion_check(sw, doc, driver, expected, axis=(0, 0, 1), center_mm=(0, 0, 0), angles=(15.0, 40.0),
-                 interference=False, tol=0.02, designed=()):
+                 interference=False, tol=0.02, designed=(), step=10.0, retry=True):
     """Definition of done for a mechanism: turn `driver` (a component name, e.g. "SUN-1") about the assembly line
-    (center_mm, axis) by each angle, let the mates solve (SetTransformAndSolve2 = the user dragging it), and check
+    (center_mm, axis) to each angle, let the mates solve (SetTransformAndSolve2 = the user dragging it), and check
     that every follower turned by ratio x the driver (expected {name: ratio | None = must move | 0 = must stay}).
-    With interference=True also lists the interfering pairs at the start and at every angle (a gear that clears at
-    0 deg can still hit at 7 deg); designed = pairs that may overlap ("PIN-1 / HUB-1", names sorted). The driver is put back where it was. -> {"ok", "rows", "problems"}."""
+    The driver walks there in steps of at most `step` deg and every part's turn is added up, so a follower that
+    turns past 180 deg is still measured right. With interference=True also lists the interfering pairs at the
+    start and at every angle (a gear that clears at 0 deg can still hit at 7 deg); designed = pairs that may overlap
+    ("PIN-1 / HUB-1", names sorted).
+    If the driver turned ALONE (nothing followed), retry=True drives the first follower whose origin is on the line
+    instead, with the ratios rebased; the result says so in "note". The driver is put back where it was.
+    -> {"ok", "rows", "problems", "driver", "note"?}."""
     asm = T(doc, "IAssemblyDoc")
     comps = {T(c, "IComponent2").Name2: T(c, "IComponent2") for c in (asm.GetComponents(False) or [])}
     if driver not in comps:
         raise RuntimeError(f"motion_check: no component {driver} (have {sorted(comps)[:12]})")
-    drv = comps[driver]
     mu = T(sw.GetMathUtility(), "IMathUtility")
 
     def data(c):
         return list(T(c.Transform2, "IMathTransform").ArrayData)
 
-    def move(arr):
+    def move(drv, arr):
         xf = mu.CreateTransform(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, arr))
         ok = drv.SetTransformAndSolve2(xf)
         doc.GraphicsRedraw2()
@@ -328,36 +379,77 @@ def motion_check(sw, doc, driver, expected, axis=(0, 0, 1), center_mm=(0, 0, 0),
             pairs[names] = pairs.get(names, 0.0) + vol
         return {" / ".join(sorted(n)): round(v, 2) for n, v in pairs.items()}
 
-    start = data(drv)
-    s0 = {n: spin(data(c), axis) for n, c in comps.items() if n in expected or n == driver}
-    rows, problems = [], []
-    if interference:
-        _step("interference at the start")
-        rows.append({"angle": 0.0, "interference": itf()})
-    try:
-        for k, ang in enumerate(angles):
-            _step(f"turn {driver} {ang:g} deg", k + 1, len(angles))
-            move(rotated(start, axis, center_mm, ang))
-            turned = _delta(s0[driver], spin(data(drv), axis))
-            fol = {n: _delta(s0[n], spin(data(comps[n]), axis)) for n in expected if n in comps}
-            row = {"angle": ang, "driver": round(turned, 3), "followers": {n: round(v, 3) for n, v in fol.items()}}
-            probs = judge_motion((ang, turned), fol, expected, tol)
-            if interference:
-                row["interference"] = itf()
-            row["problems"] = probs
-            problems += [f"at {ang:g} deg: {p}" for p in probs]
-            rows.append(row)
-    finally:
+    def walk(name, exp):
+        drv = comps[name]
+        start = data(drv)
+        watch = [n for n in exp if n in comps]
+        last = {n: data(comps[n]) for n in watch + [name]}
+        total = {n: 0.0 for n in last}
+        rows, at = [], 0.0
+        if interference:
+            rows.append({"angle": 0.0, "interference": itf()})
         try:
-            move(start)
-        except Exception:
-            pass
-    ok_pairs = {" / ".join(sorted(p.split(" / "))) for p in designed}
-    for r in rows:
-        bad = {p: v for p, v in (r.get("interference") or {}).items() if p not in ok_pairs}
-        if bad:
-            problems.append(f"at {r['angle']:g} deg: interference {bad} mm3 - gear teeth must clear")
-    return {"ok": not problems, "rows": rows, "problems": problems}
+            for k, ang in enumerate(sorted(angles, key=abs)):
+                _step(f"turn {name} {ang:g} deg", k + 1, len(angles))
+                n_steps = max(1, int(-(-abs(ang - at) // step)))
+                for j in range(1, n_steps + 1):
+                    move(drv, rotated(start, axis, center_mm, at + (ang - at) * j / n_steps))
+                    for n in last:
+                        now = data(comps[n])
+                        total[n] += turn(last[n], now, axis)
+                        last[n] = now
+                at = ang
+                fol = {n: total[n] for n in watch}
+                row = {"angle": ang, "driver": round(total[name], 3),
+                       "followers": {n: round(v, 3) for n, v in fol.items()}}
+                row["problems"] = judge_motion((ang, total[name]), fol, exp, tol)
+                if interference:
+                    row["interference"] = itf()
+                rows.append(row)
+        finally:
+            try:
+                move(drv, start)
+            except Exception:
+                pass
+        return rows
+
+    def problems_of(rows):
+        probs = [f"at {r['angle']:g} deg: {p}" for r in rows for p in r.get("problems", [])]
+        ok_pairs = {" / ".join(sorted(p.split(" / "))) for p in designed}
+        for r in rows:
+            bad = {p: v for p, v in (r.get("interference") or {}).items() if p not in ok_pairs}
+            if bad:
+                probs.append(f"at {r['angle']:g} deg: interference {bad} mm3 - moving parts must clear")
+        return probs
+
+    rows = walk(driver, expected)
+    if not moved_alone(rows, expected):
+        probs = problems_of(rows)
+        return {"ok": not probs, "rows": rows, "problems": probs, "driver": driver}
+
+    alone = (f"{driver} turned alone - nothing followed it, so the mates did not carry the drag "
+             "(its interference at those angles is from that, not from the design)")
+    c = [x * MM for x in center_mm]
+    k = _unit(axis)
+
+    def on_line(n):
+        o = data(comps[n])[9:12]
+        v = [o[i] - c[i] for i in range(3)]
+        d = _dot(v, k)
+        return sum((v[i] - d * k[i]) ** 2 for i in range(3)) ** 0.5 < 0.5 * MM
+    cands = [n for n, r in expected.items() if n in comps and r not in (None, 0) and on_line(n)] if retry else []
+    if not cands:
+        return {"ok": False, "rows": rows, "driver": driver,
+                "problems": [alone + "; no other part on the line to drive - check the mates, or try --motion "
+                             "with another driver"]}
+    alt = cands[0]
+    exp2 = rebase(expected, driver, alt)
+    rows2 = walk(alt, exp2)
+    probs = problems_of(rows2)
+    if moved_alone(rows2, exp2):
+        probs = [alone, f"{alt} also turned alone - the mates do not connect the moving parts"]
+    return {"ok": not probs, "rows": rows2, "problems": probs, "driver": alt,
+            "note": alone + f"; checked by driving {alt} instead (ratios rebased)", "first_try": rows}
 
 
 def mate_errors(doc):

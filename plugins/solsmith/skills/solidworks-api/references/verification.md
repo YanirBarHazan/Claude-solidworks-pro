@@ -21,7 +21,8 @@ Run these after each part, print the results, and stop on any failure:
      shaft), never plane / angle / distance mates that lock it; gears are coupled with `asmtools.mate_gear`;
    - `asm_check --interference --motion DRIVER:FOLLOWER=RATIO,...` (or `asmtools.motion_check`) turns the driver
      to 2+ angles: every follower turns by its ratio (`planetary_ratios` for a planetary train) and nothing
-     interferes at any angle except the designed overlaps;
+     interferes at any angle except the designed overlaps; a driver that turns alone (nothing follows) is
+     retried from a part on the same line and the result's "note" says so - prefer a carrier / shaft as driver;
    - what was not run is reported as "not checked: ...", never folded into "done".
 8. **Acceptance values are gates, not prints**: assert them in the script before `save` (volume within 1 % of the
    hand calculation, bbox, instance count). The ring above printed "diff % 13.3" and saved; nothing stopped it.
