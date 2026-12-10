@@ -127,12 +127,12 @@ def test_flow_and_cards_render():
 
 def test_reply_markers_for_agents_and_images():
     text, items = ps.parse_agents("Splitting it:\n[[AGENT base]] Build a 120x80x6 plate\n[[AGENT lid]] Build the lid")
-    assert text == "Splitting it:" and items == [("base", "Build a 120x80x6 plate", {"after": [], "model": None}),
-                                                 ("lid", "Build the lid", {"after": [], "model": None})]
+    assert text == "Splitting it:" and items == [("base", "Build a 120x80x6 plate", {"after": [], "model": None, "manager": False}),
+                                                 ("lid", "Build the lid", {"after": [], "model": None, "manager": False})]
     _, items = ps.parse_agents("[[AGENT frame | after: base, lid | model: Haiku]] Assemble\n"
                                "[[AGENT x | model=gpt]] y")
-    assert items == [("frame", "Assemble", {"after": ["base", "lid"], "model": "haiku"}),
-                     ("x", "y", {"after": [], "model": None})]
+    assert items == [("frame", "Assemble", {"after": ["base", "lid"], "model": "haiku", "manager": False}),
+                     ("x", "y", {"after": [], "model": None, "manager": False})]
     t, imgs = ps.parse_images('Done.\n[[IMAGE "C:/out/a.png"]]')
     assert t == "Done." and imgs == ["C:/out/a.png"]
 
@@ -314,3 +314,43 @@ def test_agent_stopped_at_tool_call_ceiling():
     seen = drain(q, lambda k, p: k == "agents_done")
     a = [p for k, p in seen if k == "agents_done"][0][0]
     assert "6 tool calls of 5" in a["need"] and len(a["steps"]) == 6
+
+
+def test_a_manager_hands_out_its_parts_and_what_waits_for_it_waits_for_its_assembly():
+    q, log = queue.Queue(), []
+    plan = ("Frame: two rails and a cross bar, rails 400 long.\n"
+            "[[AGENT rail | model: haiku]] rail 400x20x20\n"
+            "[[AGENT bar | after: rail]] cross bar between the rails\n"
+            "[[THEN]] assemble rail x2 + bar, check interference")
+
+    def launch(a):
+        log.append((a.name, a.model, a.inputs))
+        gate = threading.Event()
+        gate.set()
+        return FakeProc(run_events(plan if a.manager else f"{a.name} built"), gate)
+    m = ag.AgentManager(launch, q, max_parallel=4)
+    m.add_batch([("frame", "plan the frame", {"manager": True, "model": "sonnet"}),
+                 ("top", "assemble the frame and the lid", {"after": ["frame"]})])
+    done = [p for k, p in drain(q, lambda k, p: k == "agents_done") if k == "agents_done"][0]
+    order = [n for n, _, _ in log]
+    assert order == ["frame", "frame/rail", "frame/bar", "frame/assemble", "top"]
+    assert log[1][1] == "haiku" and log[3][1] == "sonnet"            # a worker's model, the manager's for THEN
+    assert "frame/rail built" in log[2][2] and "frame/bar built" in log[3][2] and "frame/assemble built" in log[4][2]
+    st = {a["name"]: a for a in done}
+    assert all(a["state"] == "done" for a in done) and st["frame/rail"]["parent"] == "frame"
+    assert "[[AGENT" not in st["frame"]["text"] and "[[THEN]]" not in st["frame"]["text"]
+
+
+def test_a_worker_cannot_be_a_manager_and_a_manager_without_parts_just_finishes():
+    q = queue.Queue()
+
+    def launch(a):
+        gate = threading.Event()
+        gate.set()
+        text = "[[AGENT sub | manager]] x\n[[THEN]] y" if a.name == "m" else "only text"
+        return FakeProc(run_events(text), gate)
+    m = ag.AgentManager(launch, q)
+    m.add_batch([("m", "plan", {"manager": True})])
+    done = [p for k, p in drain(q, lambda k, p: k == "agents_done") if k == "agents_done"][0]
+    st = {a["name"]: a for a in done}
+    assert st["m/sub"]["manager"] is False and set(st) == {"m", "m/sub", "m/assemble"}

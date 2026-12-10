@@ -422,3 +422,15 @@ def test_worker_gate_measures_the_plan(worker, monkeypatch, tmp_path):
     assert st["sun: volume"] == "pass" and st["ring: file"] == "fail" and r["verdict"] == "fail"
     assert "--motion" in seen["args"] and "--interference" in seen["args"] and "15,40" in seen["args"]
     assert r["card"][0] == "[Fail] Acceptance gate: fail"
+
+
+def test_a_background_agent_may_not_close_documents_but_the_user_may(worker):
+    """Live 2026-12-09: an agent's CloseDoc while another agent worked crashed SolidWorks 2025."""
+    swx = worker.swx
+    body = "print('ran')\nx = 1\nsw.CloseDoc('planetary_gearbox.SLDASM')\n"
+    r = swx.call("run", [script(worker.dir, "close.py", body), "--background"])
+    assert r["ok"] is False and r["result"]["ran"] is False
+    assert "line 3" in r["result"]["refused"] and "never close" in r["result"]["refused"]
+    assert "ran" not in r["printed"]
+    ok = swx.call("run", [script(worker.dir, "close2.py", "print('ran')\n")])     # no close: runs
+    assert ok["ok"] and "ran" in ok["printed"]

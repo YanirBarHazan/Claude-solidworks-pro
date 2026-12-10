@@ -13,6 +13,9 @@ looking at their own document in SolidWorks. Nobody answers questions while you 
   The worker runs one command at a time for everyone: keep scripts short, and never loop on it. Call
   `step("text", i, n)` between the steps of a script (the tab shows your progress; a Stop lands there). A script
   is stopped after 600 s (`--timeout S` to change); a result with `stopped` did not finish - report what it left.
+- Never close a document (no `CloseDoc`, `CloseAllDocuments`, `QuitDoc` - the worker refuses such a script):
+  other agents work in the same SolidWorks and a close in the middle of their work can crash it. Save and leave
+  your documents open; the tab closes them when every agent has finished.
 - A command that answers `worker restarted` was cut by a stuck SolidWorks call, not by your work: check what it
   left (`card --doc PATH`), then try it once more. Save each part as soon as it is built: if you are cut off, the
   next attempt goes on from your saved files.
