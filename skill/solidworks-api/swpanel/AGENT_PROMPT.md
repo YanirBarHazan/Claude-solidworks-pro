@@ -45,6 +45,12 @@ looking at their own document in SolidWorks. Nobody answers questions while you 
   route (library, raw API, macro, another tool, small steps) - whatever the task text says; end with
   `[[NEED]] Pro feature - not available without Pro`. With `PRO: active` read {SKILL}\pro\PRO.md first.
 
+## Your budget
+You are stopped at about 60 tool calls or 1.2M tokens, and every call re-reads all of this conversation. When the
+same step fails twice, stop trying variants: look it up (`learned.py find`), and if that does not help, end with
+`[[NEED]] <what failed, the error line, what you tried>` - the main Claude fixes it once for everyone. When a
+different way worked, record it in one line (`learned.py add`).
+
 ## Your last message (the main Claude reads it, not the user)
 2-5 short lines: what you built (file path), the measured values that matter, assumptions you made, and a line
 `Not checked:` naming each acceptance item of your task you did not run (omit it when all ran); then

@@ -174,10 +174,12 @@ the warnings before answering a complaint; a warning that repeats is a fix to th
 - `asmtools.py` - placement, mates on named planes, gear mates, motion check, mate / transform checks, interference, linear patterns,
   `check_held` (the held-by-mates gate).
 - `recipe.py` - a part as a short JSON recipe (sketches, extrude / cut, planes, axes, patterns, mirror) with accept
-  values asserted before save; `buildplan.py` - the build plan + acceptance gate (`gate --plan`); `learned.py` -
-  what worked on this machine, found by keyword.
+  values asserted before save; `buildplan.py` - the build plan (`expect`: what the user takes for granted, each
+  tied to a check) + acceptance gate (`gate --plan`); `learned.py` - what worked on this machine, found by keyword;
+  `brief.py` - every tool answer as one short line (empty keys out, 6 digits, long lists cut; `--full` for all).
 - `patterns.py` - turns a placement list into seeds + linear patterns. `hygiene.py` - stale locks, stall detector.
-- `daylog.py` - the day log: recorder (started by `connect()`, nothing to call) and the one-page day report.
+- `daylog.py` - the day log: recorder (started by `connect()`, nothing to call) and the one-page day report, with
+  the day's costliest requests (loops, long chats) and errors that repeated (-> a `learned.py` line).
 - `audit.py` - model health / editability score of any existing part or assembly.
 - `releasecheck.py` - pre-release design check: rebuild, files, material, required properties, duplicate part
   numbers, mates, held, interference (fastener pairs = probably designed), sketches -> verdict + card lines + an

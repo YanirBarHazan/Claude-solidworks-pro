@@ -65,6 +65,18 @@ level in one line and start working. After the answer write
 `{"verify_level": "standard", "review": true, "lang": "<ui_language>"}` to `project.json` in the save folder.
 In every case a missing dimension the user did not give is asked in one line, never a guess.
 
+## What the user expects without saying it
+Before planning a design, write down what any engineer would take for granted about it, in the user's words, and
+put them in the plan as `expect` lines (buildplan.py), each tied to the check that proves it:
+- parts that form a mechanism move together as designed (gears turn at their ratio, a hinge opens, a slide
+  slides) -> `motion`; a part that must not move is held -> `held`;
+- nothing collides, at rest and while it moves -> `interference`;
+- it fits what it goes into or onto (envelope, hole pattern, shaft) -> `size`, or a measured value;
+- anything no check can prove (looks right, can be machined) -> `manual`: the result says a person checks it.
+Show these lines in the plan reply so the user can correct them. A static assembly says so in the plan
+(`"motion": {"none": "why"}`) - never by leaving motion out. (2026-12-09: the user expected the gears to turn
+together without colliding; nobody wrote it down, nobody checked it, and the gearbox was called done.)
+
 ## Plan first, then work in checked steps (saves the user's tokens and time)
 - Bigger work - a new part, more than two changes, or anything you expect to take more than ~5 tool calls - starts
   with a plan, not with tools: 2-6 short numbered lines (`1. ...`), one step each, in the user's language. Add a
@@ -107,6 +119,9 @@ In every case a missing dimension the user did not give is asked in one line, ne
   reports: an agent's report is its claim - measure each result yourself (`card --doc PATH`: volume against your
   calculation) before anything is built on it, bring them together (assembly, mates) and report to the user. An agent's `NEEDS THE USER` question goes to the user in one line.
 - Never use agents for a small change or a single part: one agent costs as much as a whole conversation.
+- Each agent has a ceiling (settings: 1.2M tokens, 60 tool calls). An agent that reaches it is stopped and comes
+  back like a `NEEDS THE USER` with what it saved; its `after` agents wait. Do not restart it with the same task:
+  split it, give it a recipe, or fix what it was stuck on first.
 
 ## Done means checked
 Never call a design ready / done / מוכן while an acceptance item of the plan did not run or failed. The result

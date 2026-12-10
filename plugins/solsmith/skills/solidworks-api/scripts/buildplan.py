@@ -3,6 +3,9 @@ by Claude, checked by Python (zero tokens).
 
     {"name": "planetary gearbox 1:5",
      "globals": {"m": 2, "Z_SUN": 12, "Z_PLANET": 18, "Z_RING": 48},          shared interfaces, for people
+     "expect": [{"text": "the gears turn together, 5:1", "check": "motion"},       what the user takes for granted,
+                {"text": "nothing collides while it turns", "check": "interference"},   in their words, each tied
+                {"text": "fits the 130 mm housing", "check": "size"}],                  to a check (or "manual")
      "parts": {"sun": {"file": "sun.SLDPRT", "agent": "sun",
                        "accept": {"volume_mm3": 6617, "tol_pct": 1, "bbox_mm": [28, 28, 42], "bodies": 1}}},
      "assembly": {"file": "planetary_gearbox.SLDASM",
@@ -10,9 +13,13 @@ by Claude, checked by Python (zero tokens).
                              "interference": {"designed": ["PIN-1 / PLANET-1"]},
                              "motion": {"spec": "SUN-1:CARRIER-1=0.2,PLANET-1=-0.333", "axis": "z",
                                         "angles": [15, 40]}}}}
+    A static assembly says so: "motion": {"none": "bracket, nothing moves"} - silence is not allowed.
 
 Files are relative to the plan's folder. Why (2026-12-09): every acceptance value of the gearbox lived only in
 agent task text; agents printed a 13 % volume miss and saved, and nobody ran interference or motion before "done".
+"expect" (2026-12-10): the user expected the gears to move together and not to collide, and never said so; the
+build checked neither. Claude writes those unspoken expectations down before building, the user sees them in the
+plan, and the gate judges each one through its check - or marks it "manual" (not checked, a person looks).
 The worker's `gate --plan PATH` measures every part and the assembly against this file; this module is the pure
 judging half (no SolidWorks), so it is tested anywhere.
 
@@ -25,6 +32,11 @@ import sys
 
 PART_KEYS = {"volume_mm3", "tol_pct", "bbox_mm", "bbox_tol_mm", "bodies", "rebuild_errors"}
 ASM_KEYS = {"held", "mate_errors", "interference", "motion"}
+# expect[].check -> the gate rows it reads (by the end of the row's name); "manual" = a person looks
+EXPECT_CHECKS = {"motion": ("assembly: motion",), "interference": ("assembly: interference",),
+                 "held": ("assembly: held by mates",), "mates": ("assembly: mate errors",),
+                 "volume": (": volume",), "size": (": size",), "bodies": (": bodies",),
+                 "rebuild": (": rebuild errors",), "manual": ()}
 TAGS = {"he": {"pass": "[תקין]", "fail": "[נכשל]", "not_checked": "[אזהרה]", "info": "[מידע]"},
         "en": {"pass": "[Pass]", "fail": "[Fail]", "not_checked": "[Warn]", "info": "[Info]"}}
 WORDS = {"he": {"not_checked": "לא נבדק", "missing": "הקובץ חסר", "pass": "עבר", "fail": "נכשל",
@@ -77,9 +89,39 @@ def validate(plan):
         if "interference" not in acc:
             probs.append("assembly: no interference acceptance")
         mo = acc.get("motion")
-        if mo is not None and ":" not in str((mo or {}).get("spec", "")):
+        if mo is None:
+            probs.append('assembly: no motion acceptance - give motion.spec, or {"none": "why nothing moves"}')
+        elif not (isinstance(mo, dict) and (mo.get("none") or ":" in str(mo.get("spec", "")))):
             probs.append("assembly: motion.spec must be DRIVER:FOLLOWER=RATIO,...")
+    for i, e in enumerate(plan.get("expect") or []):
+        if not isinstance(e, dict) or not e.get("text"):
+            probs.append(f"expect {i + 1}: needs text (the user's expectation in their words)")
+        elif e.get("check") not in EXPECT_CHECKS:
+            probs.append(f"expect {i + 1} ({e['text']}): check must be one of {sorted(EXPECT_CHECKS)}")
+        elif e["check"] == "motion" and not ((asm or {}).get("accept") or {}).get("motion", {}).get("spec"):
+            probs.append(f"expect {i + 1} ({e['text']}): needs assembly.accept.motion.spec")
     return probs
+
+
+def judge_expect(plan, rows):
+    """The user's unspoken expectations, each judged by the gate rows of its check. -> rows (prepended to the card
+    so people read their own words first)."""
+    out = []
+    for e in plan.get("expect") or []:
+        if not isinstance(e, dict) or not e.get("text"):
+            continue
+        ends = EXPECT_CHECKS.get(e.get("check"), ())
+        hit = [r for r in rows if ends and any(r["check"].endswith(x) or r["check"] == x for x in ends)]
+        if not hit:
+            st, got = "not_checked", ("a person checks" if e.get("check") == "manual" else "no check ran")
+        elif any(r["status"] == "fail" for r in hit):
+            st, got = "fail", "; ".join(str(r["got"]) for r in hit if r["status"] == "fail")
+        elif any(r["status"] == "not_checked" for r in hit):
+            st, got = "not_checked", "-"
+        else:
+            st, got = "pass", "yes"
+        out.append(_row(f"expected: {e['text']}", e.get("check"), got, st))
+    return out
 
 
 def _row(check, want, got, status):
@@ -134,7 +176,9 @@ def judge_assembly(acc, res):
             rows.append(_row("assembly: interference", "none beyond designed",
                              "; ".join(f"{' / '.join(r['components'])} {r['mm3']} mm3" for r in bad) or "none",
                              "fail" if bad else "pass"))
-    if "motion" in acc:
+    if isinstance(acc.get("motion"), dict) and acc["motion"].get("none"):
+        rows.append(_row("assembly: motion", "static", acc["motion"]["none"], "info"))
+    elif "motion" in acc:
         mo = res.get("motion")
         if not isinstance(mo, dict):
             rows.append(_row("assembly: motion", acc["motion"].get("spec"), "-", "not_checked"))
@@ -162,7 +206,8 @@ def card(rows, lang="he"):
     tag = {"pass": t["pass"], "fail": t["fail"], "incomplete": t["not_checked"]}[v]
     out = [f"{tag} {w['verdict']}: {w[v]}"]
     order = {"fail": 0, "not_checked": 1, "pass": 2}
-    for r in sorted(rows, key=lambda r: order.get(r["status"], 3)):
+    rows = sorted(rows, key=lambda r: (not r["check"].startswith("expected: "), order.get(r["status"], 3)))
+    for r in rows:
         st = r["status"]
         extra = f" ({w['not_checked']})" if st == "not_checked" else ""
         out.append(f"{t.get(st, t['info'])} {r['check']}: {r['got']} / {r['want']}{extra}")
@@ -175,6 +220,11 @@ def show(plan, lang="he"):
     lines = [f"# {plan.get('name', '')}".rstrip(), ""]
     if plan.get("globals"):
         lines.append(", ".join(f"{k} = {v}" for k, v in plan["globals"].items()))
+        lines.append("")
+    for e in plan.get("expect") or []:
+        if isinstance(e, dict) and e.get("text"):
+            lines.append(f"- {e['text']} ({e.get('check', '?')})")
+    if plan.get("expect"):
         lines.append("")
     lines.append(f"| {w['part']} | {w['file']} | {w['volume']} | {w['bbox']} |")
     lines.append("| --- | --- | --- | --- |")
@@ -189,7 +239,7 @@ def show(plan, lang="he"):
         lines.append("")
         lines.append(f"{asm.get('file', '')}: {w['interference']} "
                      f"{'-' if 'interference' not in a else ', '.join(a['interference'].get('designed', [])) or '0'}"
-                     f"; {w['motion']} {(a.get('motion') or {}).get('spec', '-')}")
+                     f"; {w['motion']} {(a.get('motion') or {}).get('spec') or (a.get('motion') or {}).get('none') or '-'}")
     return "\n".join(lines)
 
 

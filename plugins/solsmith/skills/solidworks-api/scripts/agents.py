@@ -14,6 +14,7 @@ Events on out_queue (kind, payload):
 `launch(agent)` returns a Popen-like object: .stdout yields stream-json lines, .poll(), .kill(), .pid.
 Pure Python (no SolidWorks, no Windows): tests/test_agents.py drives it with fake processes."""
 import json
+import os
 import re
 import threading
 import time
@@ -23,6 +24,11 @@ import panel_steps
 MAX_PARALLEL = 3      # default; the tab's menu sets 2 to MAX_LIMIT (settings.json "max_agents")
 MAX_LIMIT = 8         # each agent is a Claude process plus its documents in the same SolidWorks
 RETRIES = 1           # an agent cut by a fault (not by its own work) starts once more, from what it saved
+# One agent's ceiling (2026-12-09: the carrier agent alone read 1.65M tokens, mostly re-reading its own context
+# through trial runs). Past either, the agent is stopped and reported like a [[NEED]]: what it saved stays, the
+# agents after it wait, and the main chat decides. Tokens count everything read (cache reads too).
+AGENT_TOKENS = int(os.environ.get("SWPANEL_AGENT_TOKENS") or 1_200_000)
+AGENT_CALLS = int(os.environ.get("SWPANEL_AGENT_CALLS") or 60)
 RETRY_DELAY = 20      # seconds: a restarted worker needs ~20 s; an overloaded API a little patience
 # a fault outside the agent's own work: the worker went away or restarted, SolidWorks dropped the call, the API
 # was overloaded. Not a [[NEED]] (the agent asks the user), not a stop, not "SolidWorks is not open".
@@ -43,6 +49,15 @@ def tokens(usage):
                                              "output_tokens"))
 
 
+def _sum_usage(usages):
+    out = {}
+    for u in usages:
+        for k, v in (u or {}).items():
+            if isinstance(v, (int, float)):
+                out[k] = out.get(k, 0) + int(v)
+    return out
+
+
 class Agent:
     def __init__(self, aid, name, task):
         self.id, self.name, self.task = aid, name, task
@@ -51,6 +66,7 @@ class Agent:
         self.usage = {}
         self.attempt, self.fault, self.not_before, self.work = 1, None, 0.0, None
         self.after, self.model, self.inputs = [], None, ""     # build order, Claude model, results it builds on
+        self.live, self.over = {}, None     # usage per API message while it runs; why it was stopped at its ceiling
 
     def as_dict(self):
         return {"id": self.id, "name": self.name, "task": self.task, "state": self.state, "step": self.step,
@@ -62,8 +78,9 @@ class Agent:
 
 class AgentManager:
     def __init__(self, launch, out, max_parallel=MAX_PARALLEL, lang="he", retries=RETRIES, retry_delay=RETRY_DELAY,
-                 on_finish=None):
+                 on_finish=None, max_tokens=AGENT_TOKENS, max_calls=AGENT_CALLS):
         self.launch, self.out, self.max = launch, out, max(1, int(max_parallel))
+        self.max_tokens, self.max_calls = max_tokens, max_calls
         self.retries, self.retry_delay = retries, retry_delay
         self.on_finish = on_finish      # called with the agent when it ends for good (the tab closes its documents)
         self.lang = lang
@@ -157,6 +174,7 @@ class AgentManager:
 
     def _start(self, a):
         a.state, a.t0 = "running", time.time()
+        a.live, a.over = ({"before": dict(a.usage)} if a.usage else {}), None   # a retry adds to what it used
         try:
             a.proc = self.launch(a)
         except Exception as e:
@@ -180,7 +198,11 @@ class AgentManager:
                     continue
                 t = ev.get("type")
                 if t == "assistant":
-                    for blk in ev.get("message", {}).get("content", []):
+                    msg = ev.get("message") or {}
+                    if msg.get("usage"):                # live count: one usage per API call, repeated per block
+                        a.live[msg.get("id") or len(a.live)] = msg["usage"]
+                        a.usage = _sum_usage(a.live.values())
+                    for blk in msg.get("content", []):
                         if blk.get("type") == "tool_use":
                             a.step = panel_steps.step_label(blk.get("name"), blk.get("input"), self.lang)
                             a.steps.append(a.step)
@@ -189,10 +211,16 @@ class AgentManager:
                             a.text = blk["text"].strip()
                 elif t == "result":
                     final = ev
+                if a.over is None and self._over(a):
+                    break
         except Exception as e:                       # a broken pipe is a failed agent, never a dead tab
             a.text = (a.text + f"\n(stream error: {e})").strip()
         with self.lock:
-            if a.state == "stopped":
+            if a.over is not None and a.state != "stopped":
+                a.state = "done"            # reported as stopped short: dependents wait, the main chat decides
+                a.text = (f"{a.text}\n[[NEED]] stopped at its ceiling: {a.over}. What it saved is in its folder; "
+                          "finish it in smaller steps, or raise the ceiling in settings.").strip()
+            elif a.state == "stopped":
                 pass
             elif final is not None and not final.get("is_error"):
                 a.state = "done"
@@ -201,7 +229,7 @@ class AgentManager:
                 a.state = "failed"
                 if final is not None and final.get("result"):
                     a.text = final["result"].strip()
-            if final is not None:
+            if final is not None and tokens(final.get("usage")) >= tokens(a.usage):
                 a.usage = final.get("usage") or {}
             if a.state == "failed" and self._retry(a, final):
                 return
@@ -217,6 +245,21 @@ class AgentManager:
                 except Exception:
                     pass
             self._schedule()
+
+    def _over(self, a):
+        """Past its token or tool-call ceiling: stop the process (the stream then ends) and say why."""
+        used, calls = tokens(a.usage), len(a.steps)
+        if self.max_tokens and used > self.max_tokens:
+            a.over = f"{used // 1000}k tokens of {self.max_tokens // 1000}k, after {calls} tool calls"
+        elif self.max_calls and calls > self.max_calls:
+            a.over = f"{calls} tool calls of {self.max_calls} ({used // 1000}k tokens)"
+        else:
+            return False
+        try:
+            a.proc.kill()
+        except Exception:
+            pass
+        return True
 
     def _retry(self, a, final):
         """A failed agent whose failure was a fault, not its own work: queue it once more (after retry_delay) to

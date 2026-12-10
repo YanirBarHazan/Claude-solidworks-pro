@@ -537,10 +537,13 @@ class Worker:
                 if "interference" in acc:
                     a.append("--interference")
                 mo = acc.get("motion")
-                if mo:
+                if mo and mo.get("spec"):
                     a += ["--motion", mo["spec"], "--axis", str(mo.get("axis", "z")),
-                          "--angles", ",".join(str(x) for x in mo.get("angles", (15, 40)))]
+                          "--angles", ",".join(str(x) for x in mo.get("angles", (15, 40))),
+                          "--center", ",".join(str(x) for x in mo.get("center_mm", (0, 0, 0)))]
                 rows += buildplan.judge_assembly(acc, self.asm_check(a))
+        if only is None:
+            rows = buildplan.judge_expect(plan, rows) + rows
         return {"verdict": buildplan.verdict(rows), "rows": rows, "card": buildplan.card(rows, lang),
                 "problems": buildplan.validate(plan)}
 

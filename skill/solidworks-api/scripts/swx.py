@@ -222,7 +222,7 @@ if __name__ == "__main__":
     if r.get("printed"):
         print(r["printed"].rstrip())
     if r.get("result") is not None or not r.get("ok"):
-        print(json.dumps(r.get("result"), ensure_ascii=False, separators=(",", ":")) if not isinstance(r.get("result"), str)
-              else r["result"])
+        import brief
+        print(brief.dumps(r.get("result"), 10 ** 6 if "--full" in sys.argv else brief.LIST_MAX))
     print(f"[{'ok' if r.get('ok') else 'FAILED'} {r.get('s', 0)} s]")
     sys.exit(0 if r.get("ok") else 1)

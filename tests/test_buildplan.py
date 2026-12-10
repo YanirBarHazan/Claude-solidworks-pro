@@ -47,3 +47,34 @@ def test_assembly_not_run_is_incomplete_never_pass():
 def test_show_is_a_table_people_can_read():
     text = bp.show(PLAN, "he")
     assert "| sun | sun.SLDPRT | 6617 ±1 % | 28 × 28 × 42 |" in text and "SUN-1:CARRIER-1=0.2" in text
+
+
+def test_motion_must_be_stated_even_when_nothing_moves():
+    plan = {"parts": {"x": {"file": "x.SLDPRT", "accept": {"volume_mm3": 1}}},
+            "assembly": {"file": "a.SLDASM", "accept": {"interference": {}}}}
+    assert any("no motion acceptance" in p for p in bp.validate(plan))
+    plan["assembly"]["accept"]["motion"] = {"none": "bracket, nothing moves"}
+    assert bp.validate(plan) == []
+    rows = bp.judge_assembly(plan["assembly"]["accept"], {"held_ok": True, "mate_errors": [],
+                                                          "interference": {"pairs": 0, "rows": []}})
+    assert bp.verdict(rows) == "pass" and any(r["status"] == "info" for r in rows)
+
+
+def test_unspoken_expectations_are_judged_in_the_users_words():
+    """2026-12-10: the user expected the gears to turn together without collisions and never said so."""
+    plan = dict(PLAN, expect=[{"text": "the gears turn together", "check": "motion"},
+                              {"text": "nothing collides", "check": "interference"},
+                              {"text": "looks like the sketch", "check": "manual"}])
+    assert bp.validate(plan) == []
+    assert any("check must be" in p for p in bp.validate(dict(PLAN, expect=[{"text": "x", "check": "vibes"}])))
+    rows = bp.judge_assembly(PLAN["assembly"]["accept"], {
+        "held_ok": True, "mate_errors": [],
+        "interference": {"pairs": 1, "rows": [{"components": ["PLANET-1", "RING-1"], "mm3": 389.0}]},
+        "motion": {"ok": True, "problems": [], "driver": "CARRIER-1", "note": "SUN-1 turned alone"}})
+    exp = bp.judge_expect(plan, rows)
+    assert [r["status"] for r in exp] == ["pass", "fail", "not_checked"]
+    assert "389" in exp[1]["got"]
+    lines = bp.card(exp + rows, "en")
+    assert lines[0].startswith("[Fail]") and lines[1].startswith("[Fail] expected: nothing collides")
+    assert lines[2].startswith("[Warn] expected: looks like") and lines[3].startswith("[Pass] expected: the gears")
+    assert "- the gears turn together (motion)" in bp.show(plan, "en")

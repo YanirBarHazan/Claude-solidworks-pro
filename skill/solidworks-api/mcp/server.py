@@ -21,6 +21,7 @@ SKILL = os.path.dirname(HERE)
 SCRIPTS = os.path.join(SKILL, "scripts")
 sys.path.insert(0, SCRIPTS)
 
+import brief  # noqa: E402
 import contract  # noqa: E402
 import swx  # noqa: E402
 from mcp.server.mcpserver import Context, MCPServer  # noqa: E402
@@ -84,7 +85,7 @@ def _call_full(cmd, args):
         out.append(r["printed"].rstrip())
     res = r.get("result")
     if res is not None:
-        out.append(res if isinstance(res, str) else json.dumps(res, ensure_ascii=False, indent=1))
+        out.append(brief.dumps(res, 10 ** 6 if "--full" in args else brief.LIST_MAX))
     out.append(f"[{'ok' if r.get('ok') else 'FAILED'} {r.get('s', 0)} s]")
     return "\n".join(out), res, bool(r.get("ok"))
 
