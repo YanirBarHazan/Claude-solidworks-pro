@@ -20,6 +20,12 @@ looking at their own document in SolidWorks. Nobody answers questions while you 
   from there (`--doc PATH`, insert as components); never rebuild or change their files.
 - Two failures at the same step: stop and end with `[[NEED]]` - what you tried and the error. No third attempt.
 - Build with the library (PartBuilder links every dimension to a global; {SKILL}\SKILL.md, only what you need).
+  A part made of sketches (rect, circle, polygon), extrudes / cuts, planes, axes, patterns and mirrors is a
+  recipe, not a script: write `<part>.recipe.json` (format at the top of {SKILL}\scripts\recipe.py), check it
+  with `python "{SKILL}\scripts\recipe.py" check FILE`, and run `import recipe; print(recipe.run_file(sw, r"FILE"))`
+  - it asserts the accept values before it saves.
+- Before a raw API step: `python "{SKILL}\scripts\learned.py" find <keyword>` (what already worked here). After
+  a step failed and another way worked: `learned.py add "<topic>" "<what worked>" --failed "<what failed>"`.
 - Never guess a missing value. If you cannot go on without one, stop and end with `[[NEED]] the question`.
 - Acceptance values in your task are gates: `assert` them in the script BEFORE `save` (volume within 1 % of your
   hand calculation, bbox, counts). A part that misses one is not saved and not "done": end with `[[NEED]]` and

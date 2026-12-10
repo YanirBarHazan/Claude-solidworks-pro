@@ -173,6 +173,9 @@ the warnings before answering a complaint; a warning that repeats is a fix to th
   change detection for any file before it is overwritten.
 - `asmtools.py` - placement, mates on named planes, gear mates, motion check, mate / transform checks, interference, linear patterns,
   `check_held` (the held-by-mates gate).
+- `recipe.py` - a part as a short JSON recipe (sketches, extrude / cut, planes, axes, patterns, mirror) with accept
+  values asserted before save; `buildplan.py` - the build plan + acceptance gate (`gate --plan`); `learned.py` -
+  what worked on this machine, found by keyword.
 - `patterns.py` - turns a placement list into seeds + linear patterns. `hygiene.py` - stale locks, stall detector.
 - `daylog.py` - the day log: recorder (started by `connect()`, nothing to call) and the one-page day report.
 - `audit.py` - model health / editability score of any existing part or assembly.

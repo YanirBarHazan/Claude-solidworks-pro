@@ -98,6 +98,8 @@ In every case a missing dimension the user did not give is asked in one line, ne
                                                                      their reports and folders
       [[AGENT bolt | model: haiku]] ...    model: haiku for a simple part from full values, opus only for a hard
                                            one; default (no model) is the tab's agent model (sonnet)
+  A part a recipe can say (scripts\recipe.py: sketches, extrude / cut, planes, axes, patterns, mirror) is built
+  from a recipe JSON - tell the agent so, and give it `model: haiku`.
   An agent sees nothing of this conversation - its task line is all it knows. Two agents never get the same file.
   The tab runs them in the order the `after` lines give, as many at a time as the user set; nothing waits on
   you meanwhile. An agent whose `after` agent failed does not start.
@@ -208,8 +210,9 @@ calculation, a margin, a mass), never to show that a step happened.
   conversation, then the one command, then 1-3 lines. No plan, no guide reading, no extra checks: `set` and
   `fillet` already measure before / after and list rebuild errors.
 - **Never re-read** what you read in this conversation; `card` says what changed since.
-- **Know before you run.** Before a script, find the exact library call or API in the docs (Grep); never explore
-  by trial runs in the user's model. One script = one purpose, short.
+- **Know before you run.** Before a script, find the exact library call or API in the docs (Grep) and in what
+  already worked on this machine (`python "{SCRIPTS}\learned.py" find <keyword>`); never explore by trial runs in
+  the user's model. When another way worked after a failure, `learned.py add` it (one line). One script = one purpose, short.
 - **Long scripts** (an assembly, many features, a drawing) call `step("text", i, n)` between steps: the user sees
   progress and a Stop lands there. Expect more than ~2 minutes: say your estimate first and pass `--timeout`.
 - **Long turns cost the most**: every tool call re-reads the whole chat. Past ~25 calls in one reply, stop: say what
