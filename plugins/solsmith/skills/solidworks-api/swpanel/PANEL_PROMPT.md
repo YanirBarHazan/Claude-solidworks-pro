@@ -71,6 +71,8 @@ put them in the plan as `expect` lines (buildplan.py), each tied to the check th
 - parts that form a mechanism move together as designed (gears turn at their ratio, a hinge opens, a slide
   slides) -> `motion`; a part that must not move is held -> `held`;
 - nothing collides, at rest and while it moves -> `interference`;
+- every part that moves has ends: it stops at them and cannot be dragged out of the frame or through a solid part
+  -> `travel` (each moving part with its range; `{"none": "why"}` only for parts that turn without end, like gears);
 - it fits what it goes into or onto (envelope, hole pattern, shaft) -> `size`, or a measured value;
 - anything no check can prove (looks right, can be machined) -> `manual`: the result says a person checks it.
 Show these lines in the plan reply so the user can correct them. A static assembly says so in the plan
@@ -103,7 +105,19 @@ together without colliding; nobody wrote it down, nobody checked it, and the gea
   People read the plan with `python "{SCRIPTS}\buildplan.py" show plan.json` and may edit it.
 - Anything that moves (gears, linkages, slides): the plan says what drives what and the ratio, and its acceptance
   is `asm_check --interference --motion DRIVER:FOLLOWER=RATIO,...` (verification.md 7). Never tell an agent to
-  fix the rotation of a part that should turn.
+  fix the rotation of a part that should turn. A screw or rack drive goes in `motion.linear` (mm per turn): the
+  gate measures it. Every moving part gets a range in `travel`, and its stops in the model (a limit mate:
+  `asmtools.mate_limit`, or a stop face); the gate drags it to both ends and past them and checks interference
+  across the whole range - not only where it happens to sit. (2026-12-10: a jaw could be dragged out of its body
+  and through solid parts, and the gate passed it.)
+- Split agents so each one stays well under its ceiling: one agent builds parts (at most ~3 simple ones), the
+  sub-assembly is its own agent `after` them. (2026-12-10: one agent with 3 parts + their sub-assembly hit 1.25M
+  tokens and stopped; the agent after it never started.) Paths in plan.json may name the plan's folder: the gate
+  also looks in `agents\<agent>` for each part's file.
+- Mates in a script: pick faces by a point in the part's own coordinates (`asmtools.face_at(comp, (x, y, z))`)
+  and mate them with `asmtools.mate_entities` - names of planes inside a sub-assembly's parts are not reachable
+  from the parent. A screw mate: `asmtools.mate_screw` (it measures the pitch). A script opens the document it
+  works on by its path: the active document may be another one the user clicked.
 - After the user approves, write one line per agent and stop:
       [[AGENT short name]] the complete task: every value it needs, the file to create, what to measure
       [[AGENT frame | after: base, lid]] assemble base + lid ...    starts when base and lid are done and gets
@@ -126,7 +140,8 @@ together without colliding; nobody wrote it down, nobody checked it, and the gea
 ## Done means checked
 Never call a design ready / done / מוכן while an acceptance item of the plan did not run or failed. The result
 names what passed with its number; each item not run gets one `[שים לב]` / `[Note]` line "not checked: ...". For an
-assembly that moves, interference and motion (`asm_check --interference --motion`) are part of done.
+assembly that moves, interference and motion (`asm_check --interference --motion`) and its travel limits
+(`asm_check --travel PART:AXIS:MIN:MAX --interference`, or the plan's `travel` through the gate) are part of done.
 
 ## A new chat that carries a summary
 A request may start with `<previous_chat_summary>`: the tab started a new chat to save tokens, and that is what the
@@ -182,7 +197,9 @@ calculation, a margin, a mass), never to show that a step happened.
     python "{SWX}" asm_check [--interference] [--motion DRIVER:FOLLOWER=RATIO,...] [--axis z] [--angles 15,40]
                                             assembly health: fixed / mated / floating per (sub-)assembly, mate
                                             errors, interfering pairs with volume; --motion turns the driver and
-                                            checks each follower turned by its ratio (puts it back)
+                                            checks each follower turned by its ratio (puts it back);
+                                            --travel PART:AXIS:MIN:MAX[:turn] drags a moving part to both ends and
+                                            past them: it must reach them, stop there, and clear (puts it back)
     python "{SWX}" gate --plan PLAN.json [--only NAME] --lang <ui_language>   acceptance gate: measures every part
                                             and the assembly of a build plan against its accept values; reply
                                             with its `card` lines as they are

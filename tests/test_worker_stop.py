@@ -449,3 +449,20 @@ def test_a_closed_solidworks_gives_a_clear_answer_and_frees_the_worker(worker, m
     while not exits and time.time() - t0 < 5:
         time.sleep(0.02)
     assert exits == [3] and not os.path.exists(worker.dir / "worker.json")
+
+
+def test_worker_forgets_the_scripts_own_modules_before_a_run(worker, tmp_path):
+    """Live 2026-12-10: a helper next to the script was edited, the warm worker kept the old copy."""
+    helper = tmp_path / "proj" / "matelib_x.py"
+    helper.parent.mkdir()
+    helper.write_text("V = 1\n")
+    sys.path.insert(0, str(helper.parent))
+    try:
+        import matelib_x
+        assert matelib_x.V == 1
+        gone = worker.mod.forget_user_modules(str(helper.parent / "build.py"))
+        assert "matelib_x" in gone and "matelib_x" not in sys.modules
+        assert worker.mod.forget_user_modules(os.path.join(worker.mod.HERE, "x.py")) == []   # never the skill's
+    finally:
+        sys.path.remove(str(helper.parent))
+        sys.modules.pop("matelib_x", None)

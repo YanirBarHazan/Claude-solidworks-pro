@@ -452,6 +452,329 @@ def motion_check(sw, doc, driver, expected, axis=(0, 0, 1), center_mm=(0, 0, 0),
             "note": alone + f"; checked by driving {alt} instead (ratios rebased)", "first_try": rows}
 
 
+
+# ---------------------------------------------------------------------------------------------------------------
+# Linear drives and travel limits (2026-12-10 vise: a screw drive the gate could not check, a screw mate whose pitch
+# stayed 1 mm/turn, and a moving jaw that could be dragged out of the body and through solid parts - "done" anyway).
+# General rules: every part that moves gets limits, and is checked over its WHOLE range, not where it happens to be.
+def parse_travel(spec):
+    """'MOVING-JAW-1:x:43:143' or 'ARM-1:z:-30:90:turn' -> {"part", "axis", "range", "kind"}. slide: the
+    component origin's position along the assembly axis, mm. turn: degrees from where it is now."""
+    bits = [b.strip() for b in spec.split(":")]
+    if len(bits) not in (4, 5):
+        raise ValueError("--travel PART:AXIS:MIN:MAX[:slide|turn] (e.g. JAW-1:x:43:143)")
+    kind = bits[4] if len(bits) == 5 else "slide"
+    if kind not in ("slide", "turn"):
+        raise ValueError(f"travel kind {kind!r}: slide or turn")
+    lo, hi = sorted((float(bits[2]), float(bits[3])))
+    return {"part": bits[0], "axis": axis_of(bits[1]), "range": (lo, hi), "kind": kind}
+
+
+def axis_of(a):
+    if isinstance(a, (list, tuple)):
+        return tuple(float(v) for v in a)
+    v = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}.get(str(a).lower())
+    return v if v else tuple(float(x) for x in str(a).split(","))
+
+
+def translated(data, axis, mm):
+    k = _unit(axis)
+    return list(data[:9]) + [data[9 + i] + k[i] * mm * MM for i in range(3)] + list(data[12:16] or [1, 0, 0, 0])
+
+
+def judge_travel(rng, reached, tol):
+    """Pure. rng (lo, hi); reached {"lo", "hi", "past_lo", "past_hi"}: where the part ended when dragged to each
+    end and past it. -> problems. A part that goes past an end has no stop (a limit mate, a hard face); a part that
+    cannot reach an end is blocked inside its designed range."""
+    lo, hi = rng
+    p = []
+    if reached["past_hi"] > hi + tol:
+        p.append(f"no stop past {hi:g}: dragged on to {reached['past_hi']:.2f} - add a limit mate (or a stop face)")
+    if reached["past_lo"] < lo - tol:
+        p.append(f"no stop past {lo:g}: dragged on to {reached['past_lo']:.2f} - add a limit mate (or a stop face)")
+    if abs(reached["hi"] - hi) > tol:
+        p.append(f"cannot reach {hi:g}: stopped at {reached['hi']:.2f}")
+    if abs(reached["lo"] - lo) > tol:
+        p.append(f"cannot reach {lo:g}: stopped at {reached['lo']:.2f}")
+    return p
+
+
+def travel_check(sw, doc, part, axis, rng, kind="slide", center_mm=(0, 0, 0), samples=3, interference=True,
+                 designed=(), over=None, tol=None):
+    """Definition of done for anything that moves: drag `part` (SetTransformAndSolve2 = the user dragging it) in
+    small steps to each end of its designed range and past it. It must reach both ends, stop at them (limit mate
+    / stop face), and clear every other part at the ends and `samples` points between (designed = pairs that may
+    overlap, "A-1 / B-1"). slide: range = the origin's position along axis (mm, assembly). turn: range = degrees
+    from where it is now, about the line (center_mm, axis). The part is put back. -> {"ok", "problems", "reached",
+    "interference"}."""
+    asm = T(doc, "IAssemblyDoc")
+    comps = {T(c, "IComponent2").Name2: T(c, "IComponent2") for c in (asm.GetComponents(False) or [])}
+    if part not in comps:
+        raise RuntimeError(f"travel_check: no component {part} (have {sorted(comps)[:12]})")
+    comp, mu = comps[part], T(sw.GetMathUtility(), "IMathUtility")
+    lo, hi = rng
+    span = max(hi - lo, 1e-6)
+    over = over if over is not None else max(5.0 if kind == "slide" else 10.0, 0.1 * span)
+    tol = tol if tol is not None else (0.05 if kind == "slide" else 0.2)
+    step = 5.0 if kind == "slide" else 10.0
+    k = _unit(axis)
+    start = list(T(comp.Transform2, "IMathTransform").ArrayData)
+    state = {"pos": _dot(start[9:12], k) / MM if kind == "slide" else 0.0, "last": start}
+
+    def read():
+        now = list(T(comp.Transform2, "IMathTransform").ArrayData)
+        if kind == "slide":
+            state["pos"] = _dot(now[9:12], k) / MM
+        else:
+            state["pos"] += turn(state["last"], now, k)
+        state["last"] = now
+        return state["pos"]
+
+    def go(target):
+        """Walk toward target in steps; stop when the part no longer follows (it hit a stop)."""
+        n = max(1, int(-(-abs(target - state["pos"]) // step)))
+        for _ in range(n):
+            here = state["pos"]
+            want = here + (target - here) / n if n else target
+            n -= 1
+            d = state["last"]
+            arr = translated(d, k, want - here) if kind == "slide" else rotated(d, k, center_mm, want - here)
+            comp.SetTransformAndSolve2(mu.CreateTransform(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, arr)))
+            if abs(read() - want) > tol:
+                break
+        doc.GraphicsRedraw2()
+        return state["pos"]
+
+    ok_pairs = {" / ".join(sorted(p.split(" / "))) for p in designed}
+    hits = {}
+
+    def itf(at):
+        if not interference:
+            return
+        bad = {}
+        for names, vol in interferences(asm):
+            key = " / ".join(sorted(names))
+            if key not in ok_pairs:
+                bad[key] = round(bad.get(key, 0.0) + vol, 2)
+        if bad:
+            hits[f"{at:g}"] = bad
+    reached = {}
+    try:
+        _step(f"{part}: to {lo:g}", 1, 4)
+        reached["lo"] = go(lo)
+        itf(reached["lo"])
+        _step(f"{part}: across the range", 2, 4)
+        for j in range(1, samples + 1):
+            itf(go(lo + span * j / (samples + 1)))
+        _step(f"{part}: to {hi:g}", 3, 4)
+        reached["hi"] = go(hi)
+        itf(reached["hi"])
+        _step(f"{part}: past the ends", 4, 4)
+        reached["past_hi"] = go(hi + over)
+        go(hi)
+        go(lo)
+        reached["past_lo"] = go(lo - over)
+    finally:
+        try:
+            comp.SetTransformAndSolve2(mu.CreateTransform(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, start)))
+            doc.GraphicsRedraw2()
+        except Exception:
+            pass
+    probs = [f"{part}: {p}" for p in judge_travel((lo, hi), reached, tol)]
+    probs += [f"{part} at {at}: interference {b} mm3 - a moving part must clear over its whole range"
+              for at, b in hits.items()]
+    return {"ok": not probs, "problems": probs, "reached": {n: round(v, 3) for n, v in reached.items()},
+            "interference": hits, "part": part, "kind": kind, "range": [lo, hi]}
+
+
+def linear_check(sw, doc, driver, follower, mm_per_turn, axis, center_mm=(0, 0, 0), slide_axis=None,
+                 degrees=(90.0, 360.0), tol=0.02):
+    """A screw / rack drive: turn `driver` about (center_mm, axis) and measure how far `follower` slid along
+    slide_axis (default: axis). Expected |mm_per_turn| x turns (the sign is the thread's hand). If the driver turns
+    alone, the follower is dragged instead and the driver's turn is measured. -> {"ok", "problems", "rows",
+    "measured_mm_per_turn"}."""
+    asm = T(doc, "IAssemblyDoc")
+    comps = {T(c, "IComponent2").Name2: T(c, "IComponent2") for c in (asm.GetComponents(False) or [])}
+    for n in (driver, follower):
+        if n not in comps:
+            raise RuntimeError(f"linear_check: no component {n} (have {sorted(comps)[:12]})")
+    mu = T(sw.GetMathUtility(), "IMathUtility")
+    k, s = _unit(axis), _unit(slide_axis or axis)
+    d_c, f_c = comps[driver], comps[follower]
+
+    def data(c):
+        return list(T(c.Transform2, "IMathTransform").ArrayData)
+
+    def put(c, arr):
+        c.SetTransformAndSolve2(mu.CreateTransform(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, arr)))
+
+    d0, f0 = data(d_c), data(f_c)
+    rows = []
+    try:
+        turned, last = 0.0, d0
+        for deg in sorted(degrees):
+            while turned < deg - 1e-9:
+                put(d_c, rotated(d0, k, center_mm, min(deg, turned + 10.0)))
+                now = data(d_c)
+                moved = turn(last, now, k)
+                turned += moved
+                last = now
+                if abs(moved) < 0.1:           # the driver does not turn (locked): stop, it is judged below
+                    break
+            slid = (_dot(data(f_c)[9:12], s) - _dot(f0[9:12], s)) / MM
+            rows.append({"driver_deg": round(turned, 3), "follower_mm": round(slid, 4)})
+        alone = all(abs(r["follower_mm"]) < 1e-3 for r in rows)
+        if alone:                       # drag the follower by one pitch and read the driver
+            put(d_c, d0)
+            turned, last = 0.0, data(d_c)
+            for j in range(1, 11):
+                put(f_c, translated(f0, s, abs(mm_per_turn) * j / 10.0))
+                now = data(d_c)
+                turned += turn(last, now, k)
+                last = now
+            slid = (_dot(data(f_c)[9:12], s) - _dot(f0[9:12], s)) / MM
+            rows.append({"driver_deg": round(turned, 3), "follower_mm": round(slid, 4), "dragged": follower})
+    finally:
+        for c, arr in ((d_c, d0), (f_c, f0)):
+            try:
+                put(c, arr)
+            except Exception:
+                pass
+        doc.GraphicsRedraw2()
+    probs, got = [], None
+    r = rows[-1]
+    if abs(r["driver_deg"]) < 1e-3 or abs(r["follower_mm"]) < 1e-4:
+        probs.append(f"{driver} -> {follower}: nothing followed (turned {r['driver_deg']:g} deg, slid "
+                     f"{r['follower_mm']:g} mm) - the drive mate does not connect them")
+    else:
+        got = abs(r["follower_mm"]) / (abs(r["driver_deg"]) / 360.0)
+        if abs(got - abs(mm_per_turn)) > abs(mm_per_turn) * tol:
+            probs.append(f"{driver} -> {follower}: {got:.3f} mm per turn, expected {abs(mm_per_turn):g}")
+    return {"ok": not probs, "problems": probs, "rows": rows,
+            "measured_mm_per_turn": round(got, 4) if got is not None else None}
+
+
+def face_at(comp, p_mm, tol_mm=1e-3):
+    """The face of an assembly component that passes through a point given in the PART's own coordinates (mm) -
+    picking by geometry needs no names inside the part, and works inside sub-assemblies (live 2026-12-10: named
+    planes 'PL@PART-1' were not found from the parent assembly; error-51 mates on guessed faces)."""
+    comp = T(comp, "IComponent2")
+    a = list(T(comp.Transform2, "IMathTransform").ArrayData)
+    x, y, z = (v * MM for v in p_mm)
+    world = (x * a[0] + y * a[3] + z * a[6] + a[9], x * a[1] + y * a[4] + z * a[7] + a[10],
+             x * a[2] + y * a[5] + z * a[8] + a[11])
+    body = comp.GetBody()                           # live-tested in the vise build (one body per part)
+    faces = [T(f, "IFace2") for f in ((T(body, "IBody2").GetFaces() or ()) if body is not None else ())]
+    best = None
+    for p in ((x, y, z), world):                    # part space first (as live), then assembly space
+        for f in faces:
+            q = f.GetClosestPointOn(*p)
+            if q is None:
+                continue
+            d = sum((q[i] - p[i]) ** 2 for i in range(3)) ** 0.5
+            if best is None or d < best[0]:
+                best = (d, f)
+        if best and best[0] <= tol_mm * MM:
+            break
+    if best is None or best[0] > tol_mm * MM:
+        raise RuntimeError(f"face_at: no face through {p_mm} on {comp.Name2} "
+                           f"(nearest {best[0] / MM:.3f} mm)" if best else f"face_at: {comp.Name2} has no body")
+    return best[1]
+
+
+def select_entities(doc, ents, mark=1):
+    """Select faces / edges (COM entities, e.g. from face_at) and reference features (("feat", comp, "Top Plane"))
+    for a mate. Raises on the first one that does not select."""
+    doc.ClearSelection2(True)
+    sm = T(doc.SelectionManager, "ISelectionMgr")
+    for e in ents:
+        if isinstance(e, tuple) and e and e[0] == "feat":
+            f = T(e[1], "IComponent2").FeatureByName(e[2])
+            ok = f is not None and T(f, "IFeature").Select2(True, mark)
+        else:
+            sd = T(sm.CreateSelectData(), "ISelectData")
+            sd.Mark = mark
+            ok = T(e, "IEntity").Select4(True, sd)
+        if not ok:
+            raise RuntimeError(f"select failed: {e}")
+
+
+def mate_entities(doc, kind, ents, align=None, flip=False, dist=0.0, lock=False, limits=None):
+    """Mate on entities (select_entities). align default CLOSEST: the parts stay where they were placed. limits=
+    (min_mm, max_mm) with kind swMateDISTANCE makes a LIMIT mate - a slide's travel stop."""
+    select_entities(doc, ents)
+    asm = T(doc, "IAssemblyDoc")
+    lo, hi = (limits if limits else (dist, dist))
+    r = asm.AddMate5(kind, C.swMateAlignCLOSEST if align is None else align, flip, dist * MM, hi * MM, lo * MM,
+                     0, 0, 0, 0, 0, False, lock, 0)
+    mate, err = (r if isinstance(r, tuple) else (r, None))
+    doc.ClearSelection2(True)
+    if mate is None:
+        raise RuntimeError(f"mate {kind} failed: error {err}")
+    return mate
+
+
+def mate_limit(doc, a, b, min_mm, max_mm, now_mm=None):
+    """Travel stop: a limit distance mate between two parallel faces (a on the moving part, b on the frame), so
+    the part cannot be dragged out of its range. now_mm = the distance where it sits now (default min). Prove it
+    with travel_check(); SolidWorks clamps a drag at the limits."""
+    return mate_entities(doc, C.swMateDISTANCE, [a, b], dist=min_mm if now_mm is None else now_mm,
+                         limits=(min_mm, max_mm))
+
+
+def _delete_feature(doc, feat):
+    doc.ClearSelection2(True)
+    T(feat, "IFeature").Select2(False, 0)
+    doc.EditDelete()
+
+
+def mate_screw(sw, doc, a, b, mm_per_turn, driver, follower, axis, center_mm=(0, 0, 0)):
+    """Screw mate with a MEASURED pitch. a, b: cylindrical faces (face_at) of the screw and the nut / bore.
+    Live 2026-12-10 (SW 2027, 2019 type library): IScrewMateFeatureData.RevolutionVal was ignored on create and on
+    ModifyDefinition - the mate came out 1 mm/turn. So each route is tried, measured with linear_check, and the
+    first that gives the pitch is kept; the others are deleted. -> {"ok", "route", "measured_mm_per_turn",
+    "tried"}; not ok = set the pitch by hand (Mates > the screw mate > Edit Feature > Distance/revolution)."""
+    asm = T(doc, "IAssemblyDoc")
+    p = abs(mm_per_turn) * MM
+
+    def by_data(late):
+        md = asm.CreateMateData(C.swMateSCREW)
+        md = T(md, "IScrewMateFeatureData") if not late else __import__("win32com.client").client.dynamic.Dispatch(
+            getattr(md, "_oleobj_", md))
+        md.EntitiesToMate = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, [a, b])
+        md.RevolutionType = 1            # distance per revolution
+        md.RevolutionVal = p
+        return asm.CreateMate(md)
+
+    def by_addmate(ratio):
+        select_entities(doc, [a, b])
+        r = asm.AddMate5(C.swMateSCREW, C.swMateAlignCLOSEST, False, p, p, p, *(ratio or (0, 0)), 0, 0, 0,
+                         False, False, 0)
+        doc.ClearSelection2(True)
+        return r[0] if isinstance(r, tuple) else r
+    routes = [("mate data", lambda: by_data(False)), ("mate data, late bound", lambda: by_data(True)),
+              ("AddMate5 distance", lambda: by_addmate(None)), ("AddMate5 ratio", lambda: by_addmate((1, p)))]
+    tried = []
+    for name, make in routes:
+        try:
+            m = make()
+        except Exception as e:
+            tried.append({"route": name, "error": repr(e)[:120]})
+            continue
+        if m is None:
+            tried.append({"route": name, "error": "no mate"})
+            continue
+        doc.ForceRebuild3(False)
+        res = linear_check(sw, doc, driver, follower, mm_per_turn, axis, center_mm, degrees=(90.0,))
+        tried.append({"route": name, "measured_mm_per_turn": res["measured_mm_per_turn"]})
+        if res["ok"]:
+            return {"ok": True, "route": name, "measured_mm_per_turn": res["measured_mm_per_turn"], "tried": tried}
+        _delete_feature(doc, m)
+    return {"ok": False, "route": None, "measured_mm_per_turn": None, "tried": tried,
+            "todo": f"set the pitch by hand: Mates > the screw mate > Edit Feature > Distance/revolution = "
+                    f"{abs(mm_per_turn):g} mm"}
+
+
 def mate_errors(doc):
     """Error codes of every mate in the assembly (the Mates folder must be clean)."""
     bad = []
