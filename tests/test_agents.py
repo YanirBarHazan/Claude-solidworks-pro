@@ -354,3 +354,16 @@ def test_a_worker_cannot_be_a_manager_and_a_manager_without_parts_just_finishes(
     done = [p for k, p in drain(q, lambda k, p: k == "agents_done") if k == "agents_done"][0]
     st = {a["name"]: a for a in done}
     assert st["m/sub"]["manager"] is False and set(st) == {"m", "m/sub", "m/assemble"}
+
+
+def test_new_chat_is_offered_when_each_call_rereads_a_long_chat():
+    """2026-12-09: fix turns of 49 calls re-read ~47k-66k tokens per call; offered once past 80k per call or 4M."""
+    assert ps.new_chat_due({"cache_read_input_tokens": 2_000_000, "input_tokens": 10}, 49, 2_000_000) is None
+    assert ps.new_chat_due({"cache_read_input_tokens": 4_500_000}, 50, 4_500_000) == 90
+    assert ps.new_chat_due({"cache_read_input_tokens": 200_000}, 10, 4_100_000) == 20
+    assert "10" in ps.CARRY_PROMPT["he"] and "10 lines" in ps.CARRY_PROMPT["en"]
+
+
+def test_agent_card_shows_live_tokens():
+    a = {"id": "a1", "name": "ring", "state": "running", "step": "Working", "s": 30, "tokens": 340_500, "images": []}
+    assert "340K" in ag.agent_card(a, "en")

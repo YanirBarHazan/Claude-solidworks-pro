@@ -419,6 +419,8 @@ def agent_card(a, lang="he"):
     if a.get("images"):
         img = f'<img class="ath" src="file:///{_esc(a["images"][-1].replace(chr(92), "/"))}">'
     secs = (f' · {a["s"]:.0f} ' + ("שנ'" if lang == "he" else "s")) if a.get("s") else ""
+    if a.get("tokens"):                     # live while it runs; the ceiling is AGENT_TOKENS
+        secs += f" · {a['tokens'] // 1000}K"
     return (f'<div class="ag {a["state"]}" onclick="act(\'agent:{a["id"]}\')">{img}'
             f'<span class="dot2{pulse}" style="background:{col}"></span>'
             f'<span class="an">{_esc(a["name"])}</span>'

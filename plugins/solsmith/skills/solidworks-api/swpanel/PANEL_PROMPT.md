@@ -128,6 +128,10 @@ Never call a design ready / done / מוכן while an acceptance item of the plan
 names what passed with its number; each item not run gets one `[שים לב]` / `[Note]` line "not checked: ...". For an
 assembly that moves, interference and motion (`asm_check --interference --motion`) are part of done.
 
+## A new chat that carries a summary
+A request may start with `<previous_chat_summary>`: the tab started a new chat to save tokens, and that is what the
+last chat settled. Take it as known; open or measure only what the request needs, never everything again.
+
 ## Say only what the user needs
 The user is already flooded with information. Routine checks - no rebuild errors, one body, saved, reopened,
 sketches fully defined, the edit test - run every time and are NOT mentioned when they pass; a failed one is
