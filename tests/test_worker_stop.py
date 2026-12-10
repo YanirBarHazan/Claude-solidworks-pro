@@ -434,3 +434,18 @@ def test_a_background_agent_may_not_close_documents_but_the_user_may(worker):
     assert "ran" not in r["printed"]
     ok = swx.call("run", [script(worker.dir, "close2.py", "print('ran')\n")])     # no close: runs
     assert ok["ok"] and "ran" in ok["printed"]
+
+
+def test_a_closed_solidworks_gives_a_clear_answer_and_frees_the_worker(worker, monkeypatch):
+    exits = []
+    monkeypatch.setattr(worker.mod, "EXIT", exits.append)
+
+    def gone():
+        raise Exception(-2147023174, "The RPC server is unavailable.", None, None)
+    worker.w.sw.RevisionNumber = gone
+    r = worker.swx.call("ping", [])
+    assert not r["ok"] and r["result"] == worker.mod.SW_GONE
+    t0 = time.time()
+    while not exits and time.time() - t0 < 5:
+        time.sleep(0.02)
+    assert exits == [3] and not os.path.exists(worker.dir / "worker.json")

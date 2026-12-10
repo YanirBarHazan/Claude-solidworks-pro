@@ -115,3 +115,21 @@ def test_supervisor_backs_off_when_the_tab_keeps_crashing(tmp_path, monkeypatch)
         return 1
     tp.supervise(spawn=spawn, sleep=sleeps.append, clock=lambda: 0.0, max_restarts=5, window_s=600)
     assert 600 in sleeps
+
+
+def test_a_starting_solidworks_is_not_reported_unreachable_at_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(tp, "PANEL", str(tmp_path))
+    monkeypatch.setattr(tp, "sw_running", lambda: False)
+    monkeypatch.setattr(swx, "sw_state", lambda: "unreachable")
+    monkeypatch.setattr(tp, "_told_unreachable", False)
+    monkeypatch.setattr(tp, "_unreachable_since", None)
+    now = [1000.0]
+    monkeypatch.setattr(tp.time, "time", lambda: now[0])
+    monkeypatch.setattr(tp.time, "sleep", lambda s: None)
+    tp.watch_once()
+    now[0] += 30
+    tp.watch_once()
+    assert not (tmp_path / "taskpane.log").exists()           # 30 s after start: still loading, say nothing
+    now[0] += tp.UNREACHABLE_GRACE
+    tp.watch_once()
+    assert "does not accept connections" in (tmp_path / "taskpane.log").read_text(encoding="utf-8")

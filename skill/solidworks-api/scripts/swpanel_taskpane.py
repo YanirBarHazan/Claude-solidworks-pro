@@ -1934,20 +1934,27 @@ def watch():
 
 
 _told_unreachable = False
+_unreachable_since = None
+UNREACHABLE_GRACE = 120    # a SolidWorks that is still starting is "unreachable" too (live 2026-12-09 22:50: the
+                           # watcher said "save your work and restart" seconds after the user opened it)
 
 
 def watch_once():
     """One SolidWorks session: wait for it, add the tab, keep it while SolidWorks runs."""
-    global _told_unreachable
+    global _told_unreachable, _unreachable_since
     if not sw_running():
         if not _told_unreachable:
             import swx
             if swx.sw_state() == "unreachable":     # say it once: the tab cannot appear until SolidWorks restarts
-                log("watcher: " + swx.SW_HINT["unreachable"])
-                _told_unreachable = True
+                _unreachable_since = _unreachable_since or time.time()
+                if time.time() - _unreachable_since >= UNREACHABLE_GRACE:
+                    log("watcher: " + swx.SW_HINT["unreachable"])
+                    _told_unreachable = True
+            else:
+                _unreachable_since = None
         time.sleep(3)
         return
-    _told_unreachable = False
+    _told_unreachable, _unreachable_since = False, None
     time.sleep(8)                   # SolidWorks registers itself before its window is ready
     for attempt in range(1, 5):     # a slow start (big add-ins, a license dialog) can refuse the first try
         try:

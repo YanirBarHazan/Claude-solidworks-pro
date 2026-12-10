@@ -1017,12 +1017,38 @@ def serve(worker=None):
             continue
         job["state"], job["id"] = "running", CTL._seq + 1
         t0 = time.time()
+        gone = False
         try:
             ok, res, printed = execute(w, job["cmd"], job["args"])
-        except BaseException:            # noqa: BLE001 - nothing may end the worker but its process
-            ok, res, printed = False, traceback.format_exc(limit=6)[-2500:], ""
+        except BaseException as e:       # noqa: BLE001 - nothing may end the worker but its process
+            gone = sw_gone(e)
+            ok, printed = False, ""
+            res = SW_GONE if gone else traceback.format_exc(limit=6)[-2500:]
         job["state"] = "done"
         _reply(job["conn"], {"ok": ok, "result": res, "printed": printed[-6000:], "s": round(time.time() - t0, 3)})
+        if gone:                         # its connection is dead for good: make room for a new worker
+            try:
+                os.remove(os.path.join(PANEL, "worker.json"))
+            except OSError:
+                pass
+            EXIT(3)
+
+
+# SolidWorks closed or crashed under the worker: every later call fails the same way (live 2026-12-09: `ping`
+# answered with a raw "The RPC server is unavailable" traceback and the worker stayed up, useless)
+RPC_GONE = {-2147023174, -2147023170, -2147417848}     # RPC server unavailable / call failed / disconnected
+SW_GONE = ("SolidWorks closed or crashed: this connection to it is gone. Open SolidWorks again; a new connection "
+           "starts with the next command.")
+
+
+EXIT = os._exit
+
+
+def sw_gone(e):
+    code = getattr(e, "hresult", None)
+    if code is None and getattr(e, "args", None):
+        code = e.args[0]
+    return code in RPC_GONE
 
 
 if __name__ == "__main__":
