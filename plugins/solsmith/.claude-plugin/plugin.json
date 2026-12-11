@@ -1,7 +1,7 @@
 {
   "name": "solsmith",
   "displayName": "SolSmith",
-  "version": "2.9.0",
+  "version": "2.9.1",
   "description": "Mechanical design in SolidWorks from plain words: Claude builds parametric parts, assemblies and drawings in the SolidWorks running on your Windows PC, checks every dimension with numbers, and changes models in place. Works with SolidWorks 2019 and later.",
   "author": {
     "name": "Yanir Bar Hazan",
