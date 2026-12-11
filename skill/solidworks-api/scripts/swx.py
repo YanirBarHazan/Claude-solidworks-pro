@@ -9,6 +9,11 @@
     python swx.py run my_script.py [--background] [--timeout S]
     python swx.py run - --name NAME <<'PY'   the script on stdin: saved as <save folder>/scripts/NAME.py and run
     python swx.py asm_check [--interference] [--motion DRIVER:FOLLOWER=RATIO,...] [--travel PART:AXIS:MIN:MAX] [--full] [--doc PATH]   held, mate errors, motion, travel
+    python swx.py comp NAME [--full] [--doc PATH]          one component: origin, axes, box, mates, cylinder axes
+    python swx.py mate KIND COMP@x,y,z COMP#Plane [--dist MM] [--align aligned|anti|closest] [--flip]   one mate, checked
+    python swx.py move NAME --to x,y,z | --by dx,dy,dz [--rot z:90]   move / turn a free component
+    python swx.py measure COMP@x,y,z COMP@x,y,z          distance / angle
+    python swx.py unmate MATE_NAME                       delete one mate
     python swx.py gate --plan PLAN.json [--only NAME] [--lang he|en]   acceptance gate of a build plan (no tokens)
     python swx.py release_check [--quick] [--props A,B] [--out DIR] [--lang he|en] [--doc PATH]   pre-release card
     python swx.py bom [--out FILE.xlsx] [--props A,B] [--lang he|en] [--doc PATH]   BOM of an assembly to Excel

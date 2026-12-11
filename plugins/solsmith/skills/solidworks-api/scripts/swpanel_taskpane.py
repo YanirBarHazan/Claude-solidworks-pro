@@ -39,6 +39,7 @@ STOP = os.path.join(PANEL, "taskpane.stop")
 WATCH_EVERY = 5         # seconds between the watchdog's looks at the worker (watchdog.py)
 SETTINGS = os.path.join(PANEL, "settings.json")
 UPDATE_STATE = os.path.join(PANEL, "update.json")
+CHAT_STATE = os.path.join(PANEL, "chat_state.json")  # fresh-chat mode: what carries from one request to the next
 JOB = os.path.join(PANEL, "job.json")             # the document the current request is bound to (swx.bind_job)
 TAB_STATE = os.path.join(PANEL, "tab.json")        # pid of the process that drives the tab + SolidWorks' pid
 DEFAULT_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Claude SolidWorks")
@@ -1018,6 +1019,26 @@ class Bridge:
     def save_settings(self):
         write_json(SETTINGS, self.set)
 
+    def fresh(self):
+        """One fresh, short conversation per request (default). settings.json "fresh_chat": false = the old way,
+        one conversation resumed for the whole chat."""
+        return self.set.get("fresh_chat", True) is not False
+
+    def chat_state(self):
+        try:
+            with open(CHAT_STATE, encoding="utf-8") as f:
+                return json.load(f) or {}
+        except (OSError, ValueError):
+            return {}
+
+    def save_chat_state(self, state):
+        """After each request: Claude's <state> block (or the previous one when it wrote none), plus this request
+        and its answer - all the next request's fresh conversation gets from this one."""
+        old = self.chat_state()
+        st = {"state": state or old.get("state") or "", "request": self.last_request or "",
+              "reply": panel_steps.parse_state(self.last_reply or "")[0], "t": time.time()}
+        write_json(CHAT_STATE, st)
+
     def chat_entries(self):
         """This chat's lines from chat.log.jsonl (user requests and answers), for a summary without a model."""
         sess, out = self.set.get("session"), []
@@ -1065,7 +1086,7 @@ class Bridge:
         if self.run_ and self.run_.is_alive():
             self.sys(self.t("busy"))
             return
-        if echo and not force and self.set.get("session"):
+        if echo and not force and not self.fresh() and self.set.get("session"):
             ctx_k = int(self.set.get("last_context") or 0)
             m = panel_steps.idle_new_chat_due(self.set.get("last_end"), ctx_k, time.time())
             if m:                       # the cache is gone: ask before re-reading the whole chat
@@ -1090,8 +1111,11 @@ class Bridge:
             ctx["job_document"] = self.job["doc"]
         if self.pro_line:
             ctx["pro"] = self.pro_line
-        if not self.set.get("session"):
+        st = self.chat_state() if self.fresh() else {}
+        if (not st) if self.fresh() else not self.set.get("session"):
             self.pro_card_due = True        # first reply of a conversation: the Pro card (when not active)
+        if st:                              # fresh chat per request: the short state, not the whole history
+            text = panel_steps.carry_block(st.get("state"), st.get("request"), st.get("reply")) + "\n\n" + text
         carry, self.carry = getattr(self, "carry", None), None
         if carry:                           # the previous chat's summary, once, instead of its whole history
             text = f"<previous_chat_summary>\n{carry}\n</previous_chat_summary>\n\n{text}"
@@ -1104,7 +1128,11 @@ class Bridge:
             self.claude = ClaudeSession(self.exe, self.q, self.set.get("effort", "medium"))
         self.run_ = self.claude
         threading.Thread(target=self.warm_worker, daemon=True).start()
-        self.claude.send(prompt, self.set.get("session"), [self.set["save_dir"]] + self.doc_dirs)
+        if self.fresh():
+            self.claude.kill()              # a new conversation per request: its context starts small every time
+            self.pending_state = None
+        self.claude.send(prompt, None if self.fresh() else self.set.get("session"),
+                         [self.set["save_dir"]] + self.doc_dirs)
         self.wstat, self.w_progress, self.np_asked, self.np_extra = None, time.time(), False, 0.0
         threading.Thread(target=self.poll_worker, args=(self.claude,), daemon=True).start()
         self.busy(True)
@@ -1531,6 +1559,9 @@ class Bridge:
                 self.limit_shown = True
                 self.show_limit(lim)
                 return
+            p, state = panel_steps.parse_state(p)
+            if state:
+                self.pending_state = state
             show, plan, _marker = panel_steps.parse_reply(p)
             show, items = panel_steps.parse_agents(show)
             show, imgs = panel_steps.parse_images(show)
@@ -1625,7 +1656,10 @@ class Bridge:
             self.set["last_end"], self.set["last_context"] = time.time(), read // max(1, int(p.get("turns") or 1))
             self.save_settings()        # kept across tab restarts: the idle question after a pause
             k = panel_steps.new_chat_due(u, p.get("turns"), self.sess_tokens)
-            if k and p["ok"] and not getattr(self, "newchat_offered", False) and not getattr(self, "carry_ready", None):
+            if self.fresh() and p["ok"]:
+                self.save_chat_state(getattr(self, "pending_state", None))
+            if k and p["ok"] and not self.fresh() and not getattr(self, "newchat_offered", False) \
+                    and not getattr(self, "carry_ready", None):
                 self.newchat_offered = True     # once per chat; the user decides
                 self.bubble(self.t("newchat_q", k=k), card=self.card([("carry", self.t("carry_btn"), "ok"),
                                                                       ("keep", self.t("keep_btn"), "no")]))
@@ -1718,6 +1752,10 @@ class Bridge:
         self.set.pop("session", None)
         self.save_settings()
         self.sess_tokens, self.newchat_offered = 0, False
+        try:
+            os.remove(CHAT_STATE)           # a new chat starts with no carried state
+        except OSError:
+            pass
         self.el("chat").innerHTML = ""
         self.show_recent()
         self.sys(self.t("new"))

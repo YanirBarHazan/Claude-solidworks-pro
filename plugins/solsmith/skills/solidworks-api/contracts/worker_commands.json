@@ -340,6 +340,167 @@
         }
       ],
       "result": "{closed[], kept_unsaved[], kept_visible[]}"
+    },
+    "comp": {
+      "summary": "One component of an assembly in one answer, read-only: file, fixed / floating, origin and axes, bounding box, its mates (type, other part, error) and its cylinder axes, each with a ready COMP@x,y,z reference for mate / measure. Use it instead of a script to see why a part sits wrong.",
+      "changes_model": false,
+      "args": [
+        {
+          "name": "component",
+          "kind": "path",
+          "required": true,
+          "help": "tree name ('ring-1'), name without instance ('ring') or 'sub-1/ring-1'"
+        },
+        {
+          "name": "--full",
+          "kind": "flag",
+          "help": "up to 30 cylinders, not 8"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "an assembly by full path instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{component, file, fixed, origin_mm, x_axis, y_axis, z_axis, box_mm, mates[], cylinders[]}"
+    },
+    "mate": {
+      "summary": "Add one mate between two references and check it: the mate's error code and how far each component moved. KIND: coincident | concentric | parallel | perpendicular | distance | angle | tangent | limit (with --min/--max). COMP@x,y,z = the face of COMP through that point (mm, the part's own coordinates; `comp` lists ready ones), or COMP#Feature Name (a plane / axis)",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "kind",
+          "kind": "path",
+          "required": true,
+          "help": "coincident | concentric | parallel | perpendicular | distance | angle | tangent | limit"
+        },
+        {
+          "name": "ref_a",
+          "kind": "path",
+          "required": true,
+          "help": "COMP@x,y,z = the face of COMP through that point (mm, the part's own coordinates; `comp` lists ready ones), or COMP#Feature Name (a plane / axis)"
+        },
+        {
+          "name": "ref_b",
+          "kind": "path",
+          "required": true,
+          "help": "COMP@x,y,z = the face of COMP through that point (mm, the part's own coordinates; `comp` lists ready ones), or COMP#Feature Name (a plane / axis)"
+        },
+        {
+          "name": "--dist",
+          "kind": "option",
+          "number": true,
+          "help": "mm (distance mate)"
+        },
+        {
+          "name": "--min",
+          "kind": "option",
+          "number": true,
+          "help": "mm, limit mate"
+        },
+        {
+          "name": "--max",
+          "kind": "option",
+          "number": true,
+          "help": "mm, limit mate"
+        },
+        {
+          "name": "--align",
+          "kind": "option",
+          "choices": [
+            "aligned",
+            "anti",
+            "closest"
+          ],
+          "help": "default closest: parts stay where they are"
+        },
+        {
+          "name": "--flip",
+          "kind": "flag",
+          "help": "flip the dimension side"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "an assembly by full path instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{mate, kind, error, moved_mm{comp: mm}, mate_errors}"
+    },
+    "move": {
+      "summary": "Move or turn one component (not fixed, not held by mates): --to puts its origin at a point, --by shifts it, --rot x|y|z:deg turns it about its own axis. Says where it ended after the rebuild (mates win).",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "component",
+          "kind": "path",
+          "required": true,
+          "help": "as in comp"
+        },
+        {
+          "name": "--to",
+          "kind": "option",
+          "help": "x,y,z mm"
+        },
+        {
+          "name": "--by",
+          "kind": "option",
+          "help": "dx,dy,dz mm"
+        },
+        {
+          "name": "--rot",
+          "kind": "option",
+          "help": "x|y|z:deg about its own axis"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "an assembly by full path instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{component, origin_mm, held_back_mm?, note?}"
+    },
+    "measure": {
+      "summary": "Distance and angle between two references (Tools > Measure), read-only. COMP@x,y,z = the face of COMP through that point (mm, the part's own coordinates; `comp` lists ready ones), or COMP#Feature Name (a plane / axis)",
+      "changes_model": false,
+      "args": [
+        {
+          "name": "ref_a",
+          "kind": "path",
+          "required": true,
+          "help": "COMP@x,y,z = the face of COMP through that point (mm, the part's own coordinates; `comp` lists ready ones), or COMP#Feature Name (a plane / axis)"
+        },
+        {
+          "name": "ref_b",
+          "kind": "path",
+          "required": true,
+          "help": "COMP@x,y,z = the face of COMP through that point (mm, the part's own coordinates; `comp` lists ready ones), or COMP#Feature Name (a plane / axis)"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "an assembly by full path instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{distance_mm, normal_distance_mm, center_distance_mm, angle_deg, parallel, perpendicular}"
+    },
+    "unmate": {
+      "summary": "Delete one mate by name (comp lists the mates of a component).",
+      "changes_model": true,
+      "args": [
+        {
+          "name": "mate",
+          "kind": "path",
+          "required": true,
+          "help": "the mate's name, e.g. Concentric3"
+        },
+        {
+          "name": "--doc",
+          "kind": "option",
+          "help": "an assembly by full path instead of the active one (opened hidden)"
+        }
+      ],
+      "result": "{deleted, mate_errors}"
     }
   }
 }

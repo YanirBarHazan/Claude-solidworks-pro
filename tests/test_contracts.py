@@ -163,3 +163,21 @@ def test_swx_says_worker_restarted_when_the_connection_drops(monkeypatch, tmp_pa
     monkeypatch.setattr(swx, "connect", lambda port, wait=0: Sock())
     r = swx.call("card", [])
     assert r["ok"] is False and "worker restarted" in r["result"]
+
+
+@pytest.mark.parametrize("cmd,args", [
+    ("comp", ["ring-1"]), ("comp", ["ring", "--full", "--doc", "C:/a.sldasm"]),
+    ("mate", ["concentric", "sun-1@0,0,5", "carrier-1#Axis1"]),
+    ("mate", ["limit", "jaw-1@0,0,0", "body-1@10,0,0", "--min", "0", "--max", "40"]),
+    ("move", ["planet-2", "--by", "0,0,5", "--rot", "z:15"]), ("measure", ["a-1@0,0,0", "b-1@1,0,0"]),
+    ("unmate", ["Concentric3"])])
+def test_contract_accepts_action_commands(cmd, args):
+    contract.check(cmd, args)
+
+
+@pytest.mark.parametrize("cmd,args", [("comp", []), ("mate", ["concentric", "a@0,0,0"]),
+                                      ("mate", ["coincident", "a@0,0,0", "b#Top", "--align", "sideways"]),
+                                      ("mate", ["distance", "a@0,0,0", "b#Top", "--dist", "far"])])
+def test_contract_rejects_bad_action_commands(cmd, args):
+    with pytest.raises(contract.ContractError):
+        contract.check(cmd, args)

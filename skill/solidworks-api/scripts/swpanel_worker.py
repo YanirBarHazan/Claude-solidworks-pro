@@ -528,6 +528,66 @@ class Worker:
                 interference="--interference" in rest)
         return out
 
+    # ---- one-line inspect / action commands on an assembly (asmtools: comp_report / add_mate / ...)
+    def _asm(self, args, cmd):
+        doc, rest = self.target(args)
+        if doc.GetType() != 2:
+            raise RuntimeError(f"{cmd}: {doc.GetTitle()} is not an assembly - open or pass (--doc) the assembly")
+        return doc, rest
+
+    @staticmethod
+    def _positional(rest, n):
+        out, i = [], 0
+        while i < len(rest) and len(out) < n:
+            if rest[i].startswith("--"):
+                i += 1 if rest[i] in ("--flip", "--full") else 2
+                continue
+            out.append(rest[i])
+            i += 1
+        return out
+
+    def comp(self, args):
+        """One component, everything needed to fix how it sits: origin, axes, box, mates, cylinder axes."""
+        doc, rest = self._asm(args, "comp")
+        import asmtools
+        return asmtools.comp_report(doc, self._positional(rest, 1)[0], full="--full" in rest)
+
+    def mate(self, args):
+        """KIND REF_A REF_B: one mate, then its error code and how far each component moved."""
+        doc, rest = self._asm(args, "mate")
+        import asmtools
+        kind, a, b = self._positional(rest, 3)
+        o = self._opts(rest, ("--dist", "--align", "--min", "--max"))
+        lo_hi = (float(o["--min"]), float(o["--max"])) if "--min" in o and "--max" in o else None
+        return asmtools.add_mate(doc, kind, a, b, dist_mm=float(o.get("--dist", 0)), flip="--flip" in rest,
+                                 align=o.get("--align"), lo_hi=lo_hi)
+
+    def move(self, args):
+        """NAME --to x,y,z | --by dx,dy,dz [--rot x|y|z:deg]: where the component ended after the rebuild."""
+        doc, rest = self._asm(args, "move")
+        import asmtools
+        o = self._opts(rest, ("--to", "--by", "--rot"))
+        rot = None
+        if "--rot" in o:
+            ax, deg = o["--rot"].split(":")
+            rot = (ax.strip().lower(), float(deg))
+        return asmtools.move_component(self.sw, doc, self._positional(rest, 1)[0],
+                                       to_mm=asmtools.parse_xyz(o["--to"]) if "--to" in o else None,
+                                       by_mm=asmtools.parse_xyz(o["--by"]) if "--by" in o else None, rot=rot)
+
+    def measure(self, args):
+        """REF_A REF_B: distance / angle (mm, deg)."""
+        doc, rest = self._asm(args, "measure")
+        import asmtools
+        a, b = self._positional(rest, 2)
+        return asmtools.measure(doc, a, b)
+
+    def unmate(self, args):
+        """MATE_NAME: delete that mate."""
+        doc, rest = self._asm(args, "unmate")
+        import asmtools
+        return asmtools.delete_mate(doc, self._positional(rest, 1)[0])
+
     def _moves(self, path, acc):
         """The plan's screw drives and travel limits, measured (asmtools.linear_check / travel_check). Each part is
         put back where it was. -> {"linear": [...], "travel": [...]}; an error is that item's problem, not a crash."""

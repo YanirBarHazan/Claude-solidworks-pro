@@ -241,3 +241,35 @@ def new_chat_due(usage, turns, session_total, per_call=NEW_CHAT_PER_CALL, total=
     if per >= per_call or (session_total or 0) >= total:
         return max(1, per // 1000)
     return None
+
+
+# ---- one fresh, short chat per request (2026-12-11 audit: 508 steps, the context grew from ~13k to 101-163k within
+# a chat and every step re-read it). Between requests only a short state carries over: Claude ends each reply with a
+# <state> block (what is designed, files, values, decisions, what is open) that the tab keeps - not the transcript.
+STATE_MAX = 2500            # chars of state kept
+LAST_REPLY_MAX = 1500       # chars of the previous answer passed on (a plan the user now approves, a question)
+_STATE = re.compile(r"<state>\s*(.*?)\s*</state>", re.S | re.I)
+
+
+def parse_state(text):
+    """-> (text without the <state> block, the state or None). Pure."""
+    m = _STATE.search(text or "")
+    if not m:
+        return text, None
+    return (text[:m.start()] + text[m.end():]).strip(), m.group(1).strip()[:STATE_MAX]
+
+
+def carry_block(state, last_request, last_reply):
+    """What the next fresh chat starts from, instead of the whole previous chat. Pure."""
+    if not (state or last_request or last_reply):
+        return ""
+    parts = ["<chat_state>"]
+    if state:
+        parts.append(state.strip()[:STATE_MAX])
+    if last_request:
+        parts.append("Previous request: " + " ".join(str(last_request).split())[:400])
+    if last_reply:
+        r = str(last_reply).strip()
+        parts.append("Your previous answer:\n" + (r if len(r) <= LAST_REPLY_MAX else r[:LAST_REPLY_MAX] + " ..."))
+    parts.append("</chat_state>")
+    return "\n".join(parts)
