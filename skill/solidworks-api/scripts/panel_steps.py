@@ -191,6 +191,41 @@ def parse_pro(text):
 # in two fix turns of one chat). Past either line the tab offers - once - a new chat that starts from a summary.
 NEW_CHAT_PER_CALL = 80_000      # tokens re-read per call in the last request
 NEW_CHAT_TOTAL = 4_000_000      # tokens this chat used so far
+# After a pause the server-side cache (about an hour) is gone: the next step writes the whole chat to the cache
+# again (2026-12-10: a 5-step BOM fix after 94 minutes cost $1.04; the same ask in a fresh chat ~$0.05). So after
+# IDLE_S the tab asks before sending, and the new chat starts from a summary made HERE, without a model call.
+IDLE_S = 55 * 60                # a little under the cache's hour
+IDLE_MIN_CONTEXT = 30_000       # a chat smaller than this is cheap to reload: no question
+
+
+def idle_new_chat_due(last_end, last_context, now):
+    """-> minutes idle when the next message should start a new chat (cache gone, chat big), else None. Pure."""
+    if not last_end or (last_context or 0) < IDLE_MIN_CONTEXT:
+        return None
+    idle = now - last_end
+    return int(idle // 60) if idle >= IDLE_S else None
+
+
+def local_summary(entries, lang="en", job_doc=None, n_req=6):
+    """A summary of the previous chat for the next one, from the tab's own chat log - no tokens: the user's
+    last requests, the last answer, the document. Pure. entries: [{"who": "user"|"claude", "text": ...}]."""
+    he = lang == "he"
+    reqs = [e["text"] for e in entries if e.get("who") == "user" and (e.get("text") or "").strip()]
+    answers = [e["text"] for e in entries if e.get("who") == "claude" and (e.get("text") or "").strip()]
+    lines = []
+    if job_doc:
+        lines.append(("המסמך: " if he else "Document: ") + str(job_doc))
+    if reqs:
+        lines.append("הבקשות האחרונות:" if he else "Last requests:")
+        lines += ["- " + " ".join(r.split())[:160] for r in reqs[-n_req:]]
+    if answers:
+        last = " ".join(answers[-1].split())
+        lines.append(("התשובה האחרונה: " if he else "Last answer: ") + last[:600] + ("..." if len(last) > 600 else ""))
+    lines.append("(סיכום אוטומטי מהיומן של הלשונית; פרטים חסרים: קרא את הקבצים בתיקיית השמירה)" if he else
+                 "(automatic summary from the tab's log; for missing details read the files in the save folder)")
+    return "\n".join(lines)
+
+
 CARRY_PROMPT = {
     "he": "סכם את השיחה הזאת לשיחה חדשה, ב־10 שורות לכל היותר: מה מתכננים, הקבצים והנתיבים, ערכים ומשתנים "
           "שנקבעו, מה נבדק ומה עוד פתוח. ענה רק בסיכום, בלי כלים.",
@@ -206,3 +241,35 @@ def new_chat_due(usage, turns, session_total, per_call=NEW_CHAT_PER_CALL, total=
     if per >= per_call or (session_total or 0) >= total:
         return max(1, per // 1000)
     return None
+
+
+# ---- one fresh, short chat per request (2026-12-11 audit: 508 steps, the context grew from ~13k to 101-163k within
+# a chat and every step re-read it). Between requests only a short state carries over: Claude ends each reply with a
+# <state> block (what is designed, files, values, decisions, what is open) that the tab keeps - not the transcript.
+STATE_MAX = 2500            # chars of state kept
+LAST_REPLY_MAX = 1500       # chars of the previous answer passed on (a plan the user now approves, a question)
+_STATE = re.compile(r"<state>\s*(.*?)\s*</state>", re.S | re.I)
+
+
+def parse_state(text):
+    """-> (text without the <state> block, the state or None). Pure."""
+    m = _STATE.search(text or "")
+    if not m:
+        return text, None
+    return (text[:m.start()] + text[m.end():]).strip(), m.group(1).strip()[:STATE_MAX]
+
+
+def carry_block(state, last_request, last_reply):
+    """What the next fresh chat starts from, instead of the whole previous chat. Pure."""
+    if not (state or last_request or last_reply):
+        return ""
+    parts = ["<chat_state>"]
+    if state:
+        parts.append(state.strip()[:STATE_MAX])
+    if last_request:
+        parts.append("Previous request: " + " ".join(str(last_request).split())[:400])
+    if last_reply:
+        r = str(last_reply).strip()
+        parts.append("Your previous answer:\n" + (r if len(r) <= LAST_REPLY_MAX else r[:LAST_REPLY_MAX] + " ..."))
+    parts.append("</chat_state>")
+    return "\n".join(parts)
