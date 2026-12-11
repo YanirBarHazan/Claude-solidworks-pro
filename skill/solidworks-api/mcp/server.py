@@ -34,7 +34,9 @@ TOOL_FOR = {"ping": "solidworks_status", "card": "model_card", "info": "model_in
             "fillet": "add_fillet", "save": "save_document", "run": "run_script",
             "snapshot": "model_snapshot", "status": "worker_status", "cancel": "cancel_script",
             "asm_check": "assembly_check", "release_check": "release_check", "bom": "export_bom",
-            "close": "close_background_documents", "gate": "acceptance_gate"}
+            "close": "close_background_documents", "gate": "acceptance_gate",
+            "comp": "component_info", "mate": "add_mate", "move": "move_component", "measure": "measure",
+            "unmate": "delete_mate"}
 
 INSTRUCTIONS = """You drive the user's running SolidWorks as a senior mechanical engineer would.
 Before any design work call engineering_guide("index") once and follow it. The rules that matter most:
@@ -189,6 +191,38 @@ def assembly_check(interference: bool = False, full: bool = False, doc: str | No
 @server.tool(name="acceptance_gate", annotations=READ, description=contract.COMMANDS["gate"]["summary"])
 def acceptance_gate(plan: str, only: str | None = None, lang: Literal["he", "en"] = "en") -> str:
     return _call("gate", ["--plan", plan] + (["--only", only] if only else []) + ["--lang", lang])
+
+
+@server.tool(name="component_info", annotations=READ, description=contract.COMMANDS["comp"]["summary"])
+def component_info(component: str, full: bool = False, doc: str | None = None) -> str:
+    return _call("comp", [component] + (["--full"] if full else []) + (["--doc", doc] if doc else []))
+
+
+@server.tool(name="add_mate", annotations=CHANGE, description=contract.COMMANDS["mate"]["summary"])
+def add_mate(kind: str, ref_a: str, ref_b: str, dist_mm: float | None = None, align: str | None = None,
+             flip: bool = False, min_mm: float | None = None, max_mm: float | None = None,
+             doc: str | None = None) -> str:
+    return _call("mate", [kind, ref_a, ref_b] + (["--dist", str(dist_mm)] if dist_mm is not None else [])
+                 + (["--align", align] if align else []) + (["--flip"] if flip else [])
+                 + (["--min", str(min_mm), "--max", str(max_mm)] if min_mm is not None and max_mm is not None else [])
+                 + (["--doc", doc] if doc else []))
+
+
+@server.tool(name="move_component", annotations=CHANGE, description=contract.COMMANDS["move"]["summary"])
+def move_component(component: str, to: str | None = None, by: str | None = None, rot: str | None = None,
+                   doc: str | None = None) -> str:
+    return _call("move", [component] + (["--to", to] if to else []) + (["--by", by] if by else [])
+                 + (["--rot", rot] if rot else []) + (["--doc", doc] if doc else []))
+
+
+@server.tool(name="measure", annotations=READ, description=contract.COMMANDS["measure"]["summary"])
+def measure(ref_a: str, ref_b: str, doc: str | None = None) -> str:
+    return _call("measure", [ref_a, ref_b] + (["--doc", doc] if doc else []))
+
+
+@server.tool(name="delete_mate", annotations=CHANGE, description=contract.COMMANDS["unmate"]["summary"])
+def delete_mate(mate: str, doc: str | None = None) -> str:
+    return _call("unmate", [mate] + (["--doc", doc] if doc else []))
 
 
 @server.tool(name="release_check", annotations=READ, description=contract.COMMANDS["release_check"]["summary"])

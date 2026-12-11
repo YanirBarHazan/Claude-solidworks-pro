@@ -173,3 +173,40 @@ def start_update(ref):
     flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     subprocess.Popen(["powershell", "-NoProfile", "-NoExit", "-ExecutionPolicy", "Bypass", "-c", update_command(ref)],
                      creationflags=flags, close_fds=True)
+
+
+def notes(fetch=_get, version_file=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                                "VERSION")):
+    """'What's new?' in one step (the logs: 25 steps searching for a changelog that did not ship): the installed
+    version, the newest one, and the release notes of the installed version (or the newest when none)."""
+    try:
+        with open(version_file, encoding="utf-8") as f:
+            mine = f.read().strip()
+    except OSError:
+        mine = "?"
+    lines = [f"installed: {mine}"]
+    new = None
+    try:
+        new = latest(fetch)
+    except Exception:
+        pass
+    if new:
+        lines.append(f"newest: {new['version']}" + (" (newer: the tab offers the update)"
+                                                    if newer(new["version"], mine) else " (up to date)"))
+    body = ""
+    try:
+        r = json.loads(fetch(f"https://api.github.com/repos/{REPO}/releases/tags/v{mine}"))
+        body = r.get("body") or ""
+    except Exception:
+        body = (new or {}).get("notes") or ""
+    lines.append("notes:\n" + (body.strip()[:2500] or f"none published - https://github.com/{REPO}/tree/main/docs/changelog"))
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1:2] == ["notes"]:
+        sys.stdout.reconfigure(encoding="utf-8")
+        print(notes())
+    else:
+        print("usage: python updater.py notes   installed version, newest version, what is new")

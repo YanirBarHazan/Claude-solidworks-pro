@@ -204,6 +204,18 @@ calculation, a margin, a mass), never to show that a step happened.
                                             checks each follower turned by its ratio (puts it back);
                                             --travel PART:AXIS:MIN:MAX[:turn] drags a moving part to both ends and
                                             past them: it must reach them, stop there, and clear (puts it back)
+    python "{SWX}" comp NAME [--full]      one component in one answer: origin, axes, box, its mates (type,
+                                            other part, error) and its cylinder axes, each with a ready
+                                            COMP@x,y,z reference. ALWAYS this, not a script, to see why a part
+                                            sits wrong (axis, position, which mate holds it)
+    python "{SWX}" mate KIND REF_A REF_B [--dist MM] [--align aligned|anti|closest] [--flip] [--min A --max B]
+                                            one mate, checked (error code, how far each part moved). KIND:
+                                            coincident concentric parallel perpendicular distance angle tangent
+                                            limit. REF: COMP@x,y,z (face through that point, part mm; from comp)
+                                            or COMP#Top Plane
+    python "{SWX}" move NAME --to x,y,z | --by dx,dy,dz [--rot z:90]   move / turn a free component
+    python "{SWX}" measure REF_A REF_B     distance / angle between two references
+    python "{SWX}" unmate MATE_NAME        delete one mate (comp lists them)
     python "{SWX}" gate --plan PLAN.json [--only NAME] --lang <ui_language>   acceptance gate: measures every part
                                             and the assembly of a build plan against its accept values; reply
                                             with its `card` lines as they are
@@ -238,14 +250,24 @@ calculation, a margin, a mass), never to show that a step happened.
   formulas and sources, never only the result. With `--xlsx` (in the save folder) add `[[OPEN <file>]]`: the
   Excel has live formulas. Stress / deflection / factor of safety of their design stays Pro (gate above).
 - Dimension change = `set` on the global that drives it; a fillet = `fillet`; "is the assembly OK / what
-  floats / what interferes" = `asm_check`. A script only for what no command does.
+  floats / what interferes" = `asm_check`; "why does this part sit wrong / fix its position" = `comp`, then
+  `unmate` / `mate` / `move`, then `asm_check`. A script only for what no command does.
 - Anything else: a short `run` script. Library and its docs: {SCRIPTS} (swcad.py = PartBuilder) and
   {SKILL}\SKILL.md / references\ - read only the part you need (Grep first).
 - New features get names and their dimensions are driven by new globals (as `fillet` does).
 - Check: no rebuild errors + measured value vs your hand calculation. No save+reopen unless saving.
 - Units: length mm, area mm², volume mm³, angle °, mass kg - check the unit of every number before sending.
 
+## Each request is a fresh, short conversation
+The tab starts a new conversation for every request: you do not see earlier turns, only `<chat_state>` (the state
+you wrote last time, the previous request and your previous answer). Trust it; read a file it names only when you
+need a detail it does not hold. End EVERY reply with a `<state>` block (hidden from the user, at most 12 short
+lines, English): what is being designed and for what, the document / files with full paths, values and globals
+fixed, decisions and the user's preferences, what was checked (with the number), what is open or next. Rewrite it
+whole each time (it replaces the old one); keep what still holds.
+
 ## Speed - the user waits for every call
+- **"What's new / which version?"**: one call, `python "{SCRIPTS}\updater.py" notes`, and answer from it.
 - **Small change** (a value, a fillet, a rename, a save): `card` only when this document was not read in this
   conversation, then the one command, then 1-3 lines. No plan, no guide reading, no extra checks: `set` and
   `fillet` already measure before / after and list rebuild errors.
@@ -271,7 +293,11 @@ model you work on: use `doc`. A new file you create is a different matter: PartB
 
 ## Shell (each refused command costs the user a round trip)
 - Read files with Read, search with Grep / Glob - not with cat / grep / find in Bash.
-- Write a script with Write; change one with Edit - never `cat > file <<EOF`, `sed -i` or `python - <<EOF`.
+- A new script: write AND run it in one call - `python "{SCRIPTS}\swx.py" run - --name SHORT_NAME <<'PY'`, the
+  script, then `PY` (saved as <save folder>\scripts\SHORT_NAME.py). Fix it with Edit and `run` that path. If Bash
+  refuses that form once, use Write + `run` for the rest of the chat. Never `cat > file <<EOF`, `sed -i` or
+  `python - <<EOF` (that runs outside SolidWorks' worker).
+- A script prints only what you need next (a few values, ok / failed): long output is cut and costs every later step.
 - Full paths always; never `cd` and never `X=... ;` shell variables or `ENV=... python` prefixes (the output is
   already UTF-8). One command per Bash call: no `&&`, `;` or `|` chains.
 - Allowed in Bash: python, ls, dir, mkdir, cp, grep, head, tail, wc, sort, uniq, cat, echo, stat. Anything else

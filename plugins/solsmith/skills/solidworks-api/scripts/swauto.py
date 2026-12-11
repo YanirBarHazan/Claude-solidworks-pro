@@ -160,6 +160,19 @@ class Auto:
             return True
         return False
 
+    def _other_doc_kind(self, name):
+        """-> the document interface (IAssemblyDoc / IPartDoc / IDrawingDoc) that has `name` when this document
+        is another kind, else None. The logs: 'GetComponents on a part' cost a failed run and a retry each time."""
+        if "IModelDoc2" not in self._names:
+            return None
+        for k in DOC_TYPES.values():
+            if k in self._names or not hasattr(self._mod, k):
+                continue
+            cls = getattr(self._mod, k)
+            if name in getattr(cls, "_prop_map_get_", {}) or callable(getattr(cls, name, None)):
+                return k
+        return None
+
     def _find(self, name):
         """-> ("prop" | "method", wrapper) for the first interface that has `name`, else None."""
         while True:
@@ -193,6 +206,14 @@ class Auto:
             for n in self._names:
                 cls = type(self._wrapper(n))
                 known |= set(getattr(cls, "_prop_map_get_", {})) | {k for k in dir(cls) if not k.startswith("_")}
+            other = self._other_doc_kind(name)
+            if other:                   # GetComponents on a part: say what the document is, not just "no such name"
+                try:
+                    mine = DOC_TYPES.get(self._wrapper("IModelDoc2").GetType(), "another kind")
+                except Exception:
+                    mine = "another kind"
+                raise AttributeError(f"{name!r} belongs to {other}, but this document is {mine}: "
+                                     f"work on the right document (assembly / part / drawing), e.g. --doc PATH")
             close = difflib.get_close_matches(name, known, n=3)
             raise AttributeError(f"{'/'.join(self._names)} has no {name!r}" +
                                  (f" (did you mean {', '.join(close)}?)" if close else ""))
@@ -220,7 +241,13 @@ class _Method:
         self._f, self._name, self._mod = f, name, mod
 
     def __call__(self, *a, **k):
-        r = self._f(*[unwrap(x) for x in a], **{x: unwrap(y) for x, y in k.items()})
+        try:
+            r = self._f(*[unwrap(x) for x in a], **{x: unwrap(y) for x, y in k.items()})
+        except Exception as e:      # wrong argument count / type: the next try needs the signature, not a search
+            note = signature_note(self._f, self._name, len(a) + len(k), e)
+            if note and hasattr(e, "add_note"):
+                e.add_note(note)
+            raise
         return wrap(r, self._mod, RETURNS.get(self._name))
 
     def _value(self):
@@ -260,6 +287,29 @@ class _Method:
 
     def __repr__(self):
         return f"<method {self._name}>"
+
+
+ARG_ERRORS = ("Invalid number of parameters", "Type mismatch", "positional argument", "required positional",
+              "takes from", "takes exactly", "were given", "Parameter not optional", "DISP_E_BADPARAMCOUNT",
+              "DISP_E_TYPEMISMATCH", "-2147352562", "-2147352571")
+
+
+def signature_note(f, name, given, exc):
+    """'Called Foo with 3 arguments; it takes (A, B, C=..)' for an argument-count / type error, else None.
+    The early-bound wrapper (makepy) knows the parameter names; a late-bound call does not (None then)."""
+    if not any(m in f"{exc} {getattr(exc, 'args', '')}" for m in ARG_ERRORS):
+        return None
+    import inspect
+    try:
+        params = [p for p in inspect.signature(f).parameters.values() if p.name != "self"]
+    except (TypeError, ValueError):
+        return None
+    if not params:
+        return None
+    need = sum(1 for p in params if p.default is inspect.Parameter.empty)
+    shown = ", ".join(p.name if p.default is inspect.Parameter.empty else f"{p.name}=" for p in params)
+    return (f"{name} was called with {given} argument(s); it takes {need}"
+            f"{'' if need == len(params) else f'..{len(params)}'}: {name}({shown}) - check order and types")
 
 
 def wrap(v, mod=None, iface=None):

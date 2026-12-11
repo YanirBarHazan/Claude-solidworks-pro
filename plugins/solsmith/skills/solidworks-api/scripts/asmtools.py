@@ -710,8 +710,15 @@ def mate_entities(doc, kind, ents, align=None, flip=False, dist=0.0, lock=False,
     mate, err = (r if isinstance(r, tuple) else (r, None))
     doc.ClearSelection2(True)
     if mate is None:
-        raise RuntimeError(f"mate {kind} failed: error {err}")
+        why = ADD_MATE_ERRORS.get(err, "")
+        raise RuntimeError(f"mate {kind} failed: error {err}{' ' + why if why else ''} - these two may already be "
+                           f"held that way (redundant / over-defined: see `comp` mates) or the faces do not fit "
+                           f"this mate kind")
     return mate
+
+
+ADD_MATE_ERRORS = {0: "(unknown - SolidWorks gave no reason)", 2: "(wrong mate type for these entities)",
+                   3: "(wrong alignment)", 4: "(wrong selections)", 5: "(the assembly would be over-defined)"}
 
 
 def mate_limit(doc, a, b, min_mm, max_mm, now_mm=None):
@@ -1015,3 +1022,275 @@ def settle_distance_mates(doc, items, tol=0.01, passes=4):
     if left:
         raise RuntimeError(f"distance mates not settled: {left[:5]}")
     return flipped
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# One-line inspect / action commands (swx comp / mate / move / measure / unmate). The logs (2026-12-11 audit): one
+# "the gear hits the ring" fix took 29 steps, 18 of them throw-away scripts written only to SEE an axis, a position
+# or the mates of one component, 9 of them failed. These answer in one call each.
+MATE_KINDS = {"coincident": "swMateCOINCIDENT", "concentric": "swMateCONCENTRIC", "parallel": "swMatePARALLEL",
+              "perpendicular": "swMatePERPENDICULAR", "distance": "swMateDISTANCE", "angle": "swMateANGLE",
+              "tangent": "swMateTANGENT", "limit": "swMateDISTANCE"}
+MATE_TYPE_NAMES = ("COINCIDENT", "CONCENTRIC", "PERPENDICULAR", "PARALLEL", "TANGENT", "DISTANCE", "ANGLE",
+                   "UNKNOWN", "SYMMETRIC", "CAMFOLLOWER", "GEAR", "WIDTH", "LOCKTOTOP", "SCREW", "LINEARCOUPLER",
+                   "UNIVERSALJOINT", "COORDINATE", "SLOT", "HINGE", "SLIDER", "PROFILECENTER", "MAGNETIC")
+
+
+def parse_xyz(text):
+    """'1,2,3' -> (1.0, 2.0, 3.0). Pure."""
+    v = tuple(float(x) for x in str(text).replace(" ", "").split(","))
+    if len(v) != 3:
+        raise ValueError(f"expected x,y,z in mm, got {text!r}")
+    return v
+
+
+def parse_ref(text):
+    """A mate / measure reference, one token. Pure.
+        COMP@x,y,z        the face of COMP through that point (mm, the part's own coordinates; assembly
+                          coordinates are tried next)              -> ("face", COMP, (x, y, z))
+        COMP#Top Plane    a plane / axis / feature of COMP by name  -> ("feat", COMP, "Top Plane")"""
+    t = str(text).strip()
+    if "#" in t:
+        comp, feat = t.split("#", 1)
+        if comp and feat:
+            return ("feat", comp, feat)
+    elif "@" in t:
+        comp, pt = t.rsplit("@", 1)
+        if comp:
+            return ("face", comp, parse_xyz(pt))
+    raise ValueError(f"reference {text!r}: use COMP@x,y,z (a face through that point) or COMP#Feature Name")
+
+
+def find_component(doc, name):
+    """A component by its tree name ('ring-1'), its name without the instance ('ring'), or a path through
+    sub-assemblies ('gearbox-1/ring-1'). Raises with the names there are when none or several match."""
+    comps = [T(c, "IComponent2") for c in (T(doc, "IAssemblyDoc").GetComponents(False) or ())]
+    names = {c.Name2: c for c in comps}
+    want = name.strip()
+    if want in names:
+        return names[want]
+    hits = [c for n, c in names.items() if n.split("/")[-1] == want or n.split("/")[-1].rsplit("-", 1)[0] == want]
+    if len(hits) == 1:
+        return hits[0]
+    some = ", ".join(sorted(names)[:25])
+    if hits:
+        raise RuntimeError(f"{name!r} matches {len(hits)} components: {', '.join(c.Name2 for c in hits)} - "
+                           f"name one exactly")
+    raise RuntimeError(f"no component {name!r}; there are: {some}")
+
+
+def _xf(comp):
+    return list(T(comp.Transform2, "IMathTransform").ArrayData)
+
+
+def to_world(a, p):
+    """A point of the part (metres) -> assembly coordinates (metres) by a Transform2 ArrayData. Pure."""
+    x, y, z = p
+    return (x * a[0] + y * a[3] + z * a[6] + a[9], x * a[1] + y * a[4] + z * a[7] + a[10],
+            x * a[2] + y * a[5] + z * a[8] + a[11])
+
+
+def dir_to_world(a, v):
+    x, y, z = v
+    return (x * a[0] + y * a[3] + z * a[6], x * a[1] + y * a[4] + z * a[7], x * a[2] + y * a[5] + z * a[8])
+
+
+def _r(v, n=3):
+    return [round(x, n) + 0.0 for x in v]
+
+
+def cylinders(comp, limit=8):
+    """The distinct cylindrical faces of a component, in ASSEMBLY coordinates: axis point (mm), axis direction,
+    radius (mm), and a point ON the face in the part's own coordinates (mm) - ready for COMP@x,y,z."""
+    a = _xf(comp)
+    body = comp.GetBody()
+    out, seen = [], set()
+    for f in ((T(body, "IBody2").GetFaces() or ()) if body is not None else ()):
+        f = T(f, "IFace2")
+        s = T(f.GetSurface(), "ISurface")
+        if not s.IsCylinder():
+            continue
+        p = list(s.CylinderParams)          # origin xyz, axis xyz, radius (part space, metres)
+        org, ax, r = p[0:3], p[3:6], p[6]
+        key = (round(r / MM, 2),) + tuple(round(v / MM, 1) for v in org) + tuple(round(v, 2) for v in ax)
+        if key in seen:
+            continue
+        seen.add(key)
+        # a point on the surface: origin + r * (a unit vector normal to the axis)
+        n = (1.0, 0.0, 0.0) if abs(ax[0]) < 0.9 else (0.0, 1.0, 0.0)
+        c = (ax[1] * n[2] - ax[2] * n[1], ax[2] * n[0] - ax[0] * n[2], ax[0] * n[1] - ax[1] * n[0])
+        cl = sum(x * x for x in c) ** 0.5 or 1.0
+        on = [org[i] + r * c[i] / cl for i in range(3)]
+        q = f.GetClosestPointOn(*on)
+        on = list(q[:3]) if q else on
+        out.append({"r_mm": round(r / MM, 3), "axis_point_mm": _r([v / MM for v in to_world(a, org)]),
+                    "axis_dir": _r(dir_to_world(a, ax), 4), "ref": f"@{','.join(str(round(v / MM, 3)) for v in on)}"})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def mates_of(doc, comp_name):
+    """The mates that touch a component: name, type, error code, the other component(s)."""
+    out = []
+    f = doc.FirstFeature()
+    while f is not None:
+        f = T(f, "IFeature")
+        if f.GetTypeName2() == "MateGroup":
+            m = f.GetFirstSubFeature()
+            while m is not None:
+                m = T(m, "IFeature")
+                try:
+                    spec = T(m.GetSpecificFeature2(), "IMate2")
+                    comps = []
+                    for i in range(spec.GetMateEntityCount()):
+                        rc = spec.MateEntity(i).ReferenceComponent
+                        comps.append(T(rc, "IComponent2").Name2 if rc is not None else "(assembly)")
+                    kind = spec.Type
+                except Exception:
+                    comps, kind = [], None
+                if comp_name in comps:
+                    code, _w = m.GetErrorCode2()
+                    out.append({"mate": m.Name, "type": MATE_TYPE_NAMES[kind] if isinstance(kind, int) and
+                                0 <= kind < len(MATE_TYPE_NAMES) else kind,
+                                "with": [c for c in comps if c != comp_name] or comps, "error": code or 0,
+                                "suppressed": bool(m.IsSuppressed())})
+                m = m.GetNextSubFeature()
+        f = f.GetNextFeature()
+    return out
+
+
+def comp_report(doc, name, full=False):
+    """Everything needed to fix how one component sits, in one answer: file, fixed / floating, origin and axes,
+    bounding box, its mates (with errors) and its cylinder axes (with a ready COMP@x,y,z reference each)."""
+    c = find_component(doc, name)
+    a = _xf(c)
+    box = c.GetBox(False, False)
+    out = {"component": c.Name2, "file": os.path.basename(c.GetPathName() or ""), "fixed": bool(c.IsFixed()),
+           "suppressed": bool(c.IsSuppressed()),
+           "origin_mm": _r([v / MM for v in a[9:12]]),
+           "x_axis": _r(a[0:3], 4), "y_axis": _r(a[3:6], 4), "z_axis": _r(a[6:9], 4)}
+    if box:
+        b = [v / MM for v in box]
+        out["box_mm"] = {"min": _r(b[0:3], 2), "max": _r(b[3:6], 2), "size": _r([b[3] - b[0], b[4] - b[1],
+                                                                                    b[5] - b[2]], 2)}
+    out["mates"] = mates_of(doc, c.Name2)
+    try:
+        out["cylinders"] = cylinders(c, 30 if full else 8)
+    except Exception as e:
+        out["cylinders"] = f"not read: {e}"[:120]
+    if not out["mates"] and not out["fixed"]:
+        out["note"] = "floating: no mates and not fixed"
+    return out
+
+
+def resolve_ref(doc, ref):
+    kind, comp, what = parse_ref(ref)
+    c = find_component(doc, comp)
+    if kind == "feat":
+        return ("feat", c, what)
+    return face_at(c, what)
+
+
+def add_mate(doc, kind, ref_a, ref_b, dist_mm=0.0, flip=False, align=None, lo_hi=None):
+    """swx mate: one mate from two references (parse_ref), checked: the mate's error code and the components'
+    positions before / after. -> {mate, error, moved}."""
+    k = MATE_KINDS.get(kind.lower())
+    if k is None:
+        raise ValueError(f"mate kind {kind!r}: one of {', '.join(MATE_KINDS)}")
+    if kind.lower() == "limit" and not lo_hi:
+        raise ValueError("mate limit needs --min and --max (mm)")
+    ents = [resolve_ref(doc, ref_a), resolve_ref(doc, ref_b)]
+    al = {None: None, "aligned": C.swMateAlignALIGNED, "anti": C.swMateAlignANTI_ALIGNED,
+          "closest": C.swMateAlignCLOSEST}[align]
+    names = [parse_ref(r)[1] for r in (ref_a, ref_b)]
+    comps = [find_component(doc, n) for n in names]
+    before = [_xf(c)[9:12] for c in comps]
+    m = mate_entities(doc, getattr(C, k), ents, align=al, flip=flip, dist=dist_mm, limits=lo_hi)
+    doc.EditRebuild3()
+    name, code = None, 0
+    try:                                # AddMate5's Mate2 is also the mate's feature
+        mf = T(m, "IFeature")
+        name, code = mf.Name, mf.GetErrorCode2()[0]
+    except Exception:
+        pass
+    after = [_xf(c)[9:12] for c in comps]
+    moved = {c.Name2: round(max(abs(a - b) for a, b in zip(x, y)) / MM, 3) for c, x, y in zip(comps, before, after)}
+    return {"mate": name, "kind": kind, "error": code, "moved_mm": moved, "mate_errors": mate_errors(doc)[:10]}
+
+
+def move_component(sw, doc, name, to_mm=None, by_mm=None, rot=None):
+    """swx move: put a component's origin at a point, or shift it, and / or turn it about one of its own
+    axes (rot = ('x'|'y'|'z', deg)). Mates win: the answer says where it ended after the rebuild."""
+    import math
+    c = find_component(doc, name)
+    a = _xf(c)
+    if rot:
+        ax = {"x": a[0:3], "y": a[3:6], "z": a[6:9]}[rot[0]]
+        ang = math.radians(rot[1])
+        rows = [_rodrigues(a[3 * i:3 * i + 3], ax, ang) for i in range(3)]
+        a[0:9] = [v for r in rows for v in r]
+    if to_mm is not None:
+        a[9:12] = [v * MM for v in to_mm]
+    if by_mm is not None:
+        a[9:12] = [a[9 + i] + by_mm[i] * MM for i in range(3)]
+    want = a[9:12]
+    mu = sw.GetMathUtility()
+    xform = mu.CreateTransform(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, a))
+    try:                                # live 2026-12-11: setting Transform2 -> 'Member not found' (late bound)
+        c.SetTransformAndSolve2(xform)
+    except Exception:
+        c.Transform2 = xform
+    doc.EditRebuild3()
+    got = _xf(c)[9:12]
+    off = max(abs(g - w) for g, w in zip(got, want)) / MM
+    out = {"component": c.Name2, "origin_mm": _r([v / MM for v in got])}
+    if off > 1e-3:
+        out["held_back_mm"] = round(off, 3)
+        out["note"] = "its mates / fix put it back: change or remove a mate (swx comp shows them)"
+    return out
+
+
+def measure(doc, ref_a, ref_b):
+    """swx measure: distance / angle between two references (Tools > Measure). mm and degrees."""
+    import math
+    select_entities(doc, [resolve_ref(doc, ref_a), resolve_ref(doc, ref_b)])
+    m = doc.Extension.CreateMeasure()
+    m.ArcOption = 0                     # centre to centre for arcs
+    ok = m.Calculate(None)
+    doc.ClearSelection2(True)
+    if not ok:
+        raise RuntimeError("measure: SolidWorks could not measure these two")
+    out = {}
+    for k, attr, f in (("distance_mm", "Distance", 1 / MM), ("normal_distance_mm", "NormalDistance", 1 / MM),
+                       ("center_distance_mm", "CenterDistance", 1 / MM), ("angle_deg", "Angle", 180 / math.pi)):
+        try:
+            v = getattr(m, attr)
+        except Exception:
+            continue
+        if v is not None and v != -1:
+            out[k] = round(v * f, 4)
+    for k in ("IsParallel", "IsPerpendicular", "IsIntersect"):
+        try:
+            out[k[2:].lower()] = bool(getattr(m, k))
+        except Exception:
+            pass
+    return out
+
+
+def delete_mate(doc, name):
+    """swx unmate: delete one mate by its name (swx comp lists them)."""
+    f = doc.FirstFeature()
+    while f is not None:
+        f = T(f, "IFeature")
+        if f.GetTypeName2() == "MateGroup":
+            m = f.GetFirstSubFeature()
+            while m is not None:
+                m = T(m, "IFeature")
+                if m.Name == name:
+                    _delete_feature(doc, m)
+                    doc.EditRebuild3()
+                    return {"deleted": name, "mate_errors": mate_errors(doc)[:10]}
+                m = m.GetNextSubFeature()
+        f = f.GetNextFeature()
+    raise RuntimeError(f"no mate named {name!r}")

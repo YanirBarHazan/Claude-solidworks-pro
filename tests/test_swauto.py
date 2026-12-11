@@ -157,3 +157,38 @@ def test_typo_names_the_close_match():
 def test_switch_off():
     assert swauto.enabled("x = 1")
     assert not swauto.enabled("# swauto: off\nx = 1")
+
+
+class IPartDoc(Base):
+    FeatureByName = method("FeatureByName")
+
+
+mod.IPartDoc = IPartDoc
+
+
+def test_assembly_call_on_a_part_says_the_document_kind():
+    part = Ole("IModelDoc2", GetTitle="p.SLDPRT", GetType=1)
+    doc = swauto.Auto(part, "IModelDoc2", mod)
+    try:
+        doc.GetComponents(True)
+    except AttributeError as e:
+        assert "IAssemblyDoc" in str(e) and "IPartDoc" in str(e)
+    else:
+        raise AssertionError("no error")
+
+
+def test_wrong_argument_count_names_the_signature():
+    class IFake(Base):
+        def AddMate(self, Kind, Align, Flip, Dist=0):
+            raise TypeError("Invalid number of parameters.")
+    mod.IFake = IFake
+    a = swauto.Auto(Ole("IFake"), "IFake", mod)
+    try:
+        a.AddMate(1, 2)
+    except TypeError as e:
+        note = " ".join(getattr(e, "__notes__", []))
+        assert "AddMate(Kind, Align, Flip, Dist=)" in note and "with 2 argument" in note
+        import scriptcheck
+        assert "AddMate(" in scriptcheck.explain(e).get("signature", "")
+    else:
+        raise AssertionError("no error")

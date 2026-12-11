@@ -260,6 +260,9 @@ def explain(exc, path=None, tb=None):
     tb = tb or exc.__traceback__
     frames = traceback.extract_tb(tb) if tb is not None else []
     out = {"error": f"{type(exc).__name__}: {exc}"[:800]}
+    notes = [n for n in getattr(exc, "__notes__", None) or [] if isinstance(n, str)]
+    if notes:                                  # swauto: the call's signature / the right document kind
+        out["signature"] = " | ".join(notes)[:400]
     norm = os.path.normcase(os.path.abspath(path)) if path else None
     mine = [f for f in frames if norm and os.path.normcase(os.path.abspath(f.filename)) == norm]
     if mine:

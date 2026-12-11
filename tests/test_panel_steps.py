@@ -46,3 +46,29 @@ def test_parse_pro_marker():
     assert parse_pro("זה ב-Pro.\n[[PRO]]") == ("זה ב-Pro.", True)
     assert parse_pro("plain reply") == ("plain reply", False)
     assert parse_pro(None) == (None, False)
+
+
+def test_idle_new_chat_due():
+    import panel_steps as ps
+    assert ps.idle_new_chat_due(None, 100_000, 10_000) is None
+    assert ps.idle_new_chat_due(1000, 10_000, 1000 + 7200) is None          # small chat: cheap to reload
+    assert ps.idle_new_chat_due(1000, 140_000, 1000 + 600) is None          # cache still warm
+    assert ps.idle_new_chat_due(1000, 140_000, 1000 + 94 * 60) == 94
+
+
+def test_local_summary_without_a_model():
+    import panel_steps as ps
+    rows = [{"who": "user", "text": f"request {i}"} for i in range(9)] + [{"who": "claude", "text": "x" * 900}]
+    s = ps.local_summary(rows, "he", job_doc="C:/a/vise.SLDASM")
+    assert "vise.SLDASM" in s and "request 8" in s and "request 2" not in s and "..." in s
+    assert len(s.splitlines()) <= 10
+
+
+def test_state_block_is_cut_out_and_carried():
+    import panel_steps as ps
+    text, st = ps.parse_state("Done: 3 holes.\n<state>\nvise.SLDASM, JAW_W=80\nopen: limits\n</state>")
+    assert text == "Done: 3 holes." and st.startswith("vise.SLDASM")
+    assert ps.parse_state("no block")[1] is None
+    b = ps.carry_block(st, "add limits", "x" * 3000)
+    assert b.startswith("<chat_state>") and "JAW_W=80" in b and "add limits" in b and b.endswith("</chat_state>")
+    assert len(b) < 2200 and ps.carry_block(None, None, None) == ""

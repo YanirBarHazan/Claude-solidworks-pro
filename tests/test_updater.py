@@ -94,3 +94,14 @@ def test_summary_takes_the_first_points_as_plain_lines():
 
 def test_compare_url_shows_the_code_between_versions():
     assert u.compare_url("2.7.0", "v2.8.0").endswith("/compare/v2.7.0...v2.8.0")
+
+
+def test_notes_in_one_step(tmp_path):
+    import json as _j
+    vf = tmp_path / "VERSION"
+    vf.write_text("2.9.0")
+    pages = {u.RELEASES: _j.dumps({"tag_name": "v2.9.1", "body": "newer things"}),
+             u.MAIN_VERSION: "2.9.1",
+             f"https://api.github.com/repos/{u.REPO}/releases/tags/v2.9.0": _j.dumps({"body": "- travel check"})}
+    out = u.notes(lambda u: pages[u], str(vf))
+    assert "installed: 2.9.0" in out and "newest: 2.9.1 (newer" in out and "travel check" in out
