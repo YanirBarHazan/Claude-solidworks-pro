@@ -710,8 +710,15 @@ def mate_entities(doc, kind, ents, align=None, flip=False, dist=0.0, lock=False,
     mate, err = (r if isinstance(r, tuple) else (r, None))
     doc.ClearSelection2(True)
     if mate is None:
-        raise RuntimeError(f"mate {kind} failed: error {err}")
+        why = ADD_MATE_ERRORS.get(err, "")
+        raise RuntimeError(f"mate {kind} failed: error {err}{' ' + why if why else ''} - these two may already be "
+                           f"held that way (redundant / over-defined: see `comp` mates) or the faces do not fit "
+                           f"this mate kind")
     return mate
+
+
+ADD_MATE_ERRORS = {0: "(unknown - SolidWorks gave no reason)", 2: "(wrong mate type for these entities)",
+                   3: "(wrong alignment)", 4: "(wrong selections)", 5: "(the assembly would be over-defined)"}
 
 
 def mate_limit(doc, a, b, min_mm, max_mm, now_mm=None):
@@ -1229,7 +1236,11 @@ def move_component(sw, doc, name, to_mm=None, by_mm=None, rot=None):
         a[9:12] = [a[9 + i] + by_mm[i] * MM for i in range(3)]
     want = a[9:12]
     mu = sw.GetMathUtility()
-    c.Transform2 = mu.CreateTransform(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, a))
+    xform = mu.CreateTransform(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, a))
+    try:                                # live 2026-12-11: setting Transform2 -> 'Member not found' (late bound)
+        c.SetTransformAndSolve2(xform)
+    except Exception:
+        c.Transform2 = xform
     doc.EditRebuild3()
     got = _xf(c)[9:12]
     off = max(abs(g - w) for g, w in zip(got, want)) / MM
