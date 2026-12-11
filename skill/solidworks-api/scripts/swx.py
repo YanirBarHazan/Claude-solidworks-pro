@@ -7,6 +7,7 @@
     python swx.py save [--doc PATH]
     python swx.py snapshot [--doc PATH] [--out X.png] [--view iso|front|top|right]
     python swx.py run my_script.py [--background] [--timeout S]
+    python swx.py run - --name NAME <<'PY'   the script on stdin: saved as <save folder>/scripts/NAME.py and run
     python swx.py asm_check [--interference] [--motion DRIVER:FOLLOWER=RATIO,...] [--travel PART:AXIS:MIN:MAX] [--full] [--doc PATH]   held, mate errors, motion, travel
     python swx.py gate --plan PLAN.json [--only NAME] [--lang he|en]   acceptance gate of a build plan (no tokens)
     python swx.py release_check [--quick] [--props A,B] [--out DIR] [--lang he|en] [--doc PATH]   pre-release card
@@ -20,7 +21,8 @@ A `run` is stopped by `cancel`, by its timeout (default 600 s) or when this clie
 process): the worker notices the closed connection. Its result then says `stopped` and what the script left.
 The commands and their arguments: contracts/worker_commands.json (checked here before sending).
 SWX_PRIORITY=low (set by the tab for its background agents): the worker serves the user's waiting commands first.
-Prints JSON; exit code 1 when the command failed.
+Prints JSON; exit code 1 when the command failed. A script's own print() output is cut to its head and tail
+(whole text in last_run.txt; --full shows all).
 """
 import json
 import os
@@ -154,6 +156,53 @@ def bind_job(cmd, args, environ=None):
     return list(args) + ["--doc", path]
 
 
+PRINT_HEAD, PRINT_TAIL = 600, 1400      # chars of a script's own output shown; the rest goes to last_run.txt
+
+
+def trim_printed(text, full=False, keep=os.path.join(PANEL, "last_run.txt")):
+    """A script's print() output, short: every char shown here is re-read by every later step of the chat (the
+    logs: up to 6000 chars per run). Head and tail are shown, the whole text is kept in last_run.txt."""
+    text = (text or "").rstrip()
+    if full or len(text) <= PRINT_HEAD + PRINT_TAIL + 200:
+        return text
+    try:
+        os.makedirs(os.path.dirname(keep), exist_ok=True)
+        with open(keep, "w", encoding="utf-8") as f:
+            f.write(text)
+        where = f"whole output: {keep}"
+    except OSError:
+        where = "rerun with --full for all of it"
+    cut = len(text) - PRINT_HEAD - PRINT_TAIL
+    return f"{text[:PRINT_HEAD]}\n[... {cut} chars cut - {where}; Grep it for one value]\n{text[-PRINT_TAIL:]}"
+
+
+def script_from_stdin(argv, stdin=None, folder=None):
+    """`swx.py run - [--name NAME] <<'PY' ... PY`: the script comes on stdin, is saved under
+    <save folder>/scripts/NAME.py (kept: Edit it for the next try) and that path is run. Saves the separate
+    Write step before each run - one round trip of the whole chat less."""
+    argv = list(argv)
+    name = "snippet"
+    if "--name" in argv:
+        i = argv.index("--name")
+        name = argv[i + 1] if i + 1 < len(argv) else name
+        del argv[i:i + 2]
+    name = "".join(ch for ch in name if ch.isalnum() or ch in "-_")[:60] or "snippet"
+    src = (stdin or sys.stdin).read()
+    if folder is None:
+        try:
+            with open(os.path.join(PANEL, "settings.json"), encoding="utf-8") as f:
+                base = json.load(f).get("save_dir")
+        except (OSError, ValueError):
+            base = None
+        folder = os.path.join(base or os.getcwd(), "scripts")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, name + ".py")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(src)
+    argv[argv.index("-")] = path
+    return argv
+
+
 def _no_worker_hint():
     st = sw_state()
     return SW_HINT[st] if st in SW_HINT else "the Claude tab starts it (or run swpanel_worker.py)"
@@ -217,10 +266,15 @@ if __name__ == "__main__":
     if len(sys.argv) < 2:
         print(__doc__)
         sys.exit(2)
-    r = call(sys.argv[1], bind_job(sys.argv[1], sys.argv[2:]))
+    argv = sys.argv[2:]
+    if sys.argv[1] == "run":
+        argv = [a for a in argv if a != "--full"]     # display only: the whole print() output here
+        if "-" in argv:                              # the script on stdin: written and run in ONE step
+            argv = script_from_stdin(argv)
+    r = call(sys.argv[1], bind_job(sys.argv[1], argv))
     sys.stdout.reconfigure(encoding="utf-8")
     if r.get("printed"):
-        print(r["printed"].rstrip())
+        print(trim_printed(r["printed"], "--full" in sys.argv))
     if r.get("result") is not None or not r.get("ok"):
         import brief
         print(brief.dumps(r.get("result"), 10 ** 6 if "--full" in sys.argv else brief.LIST_MAX))

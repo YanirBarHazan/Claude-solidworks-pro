@@ -191,6 +191,41 @@ def parse_pro(text):
 # in two fix turns of one chat). Past either line the tab offers - once - a new chat that starts from a summary.
 NEW_CHAT_PER_CALL = 80_000      # tokens re-read per call in the last request
 NEW_CHAT_TOTAL = 4_000_000      # tokens this chat used so far
+# After a pause the server-side cache (about an hour) is gone: the next step writes the whole chat to the cache
+# again (2026-12-10: a 5-step BOM fix after 94 minutes cost $1.04; the same ask in a fresh chat ~$0.05). So after
+# IDLE_S the tab asks before sending, and the new chat starts from a summary made HERE, without a model call.
+IDLE_S = 55 * 60                # a little under the cache's hour
+IDLE_MIN_CONTEXT = 30_000       # a chat smaller than this is cheap to reload: no question
+
+
+def idle_new_chat_due(last_end, last_context, now):
+    """-> minutes idle when the next message should start a new chat (cache gone, chat big), else None. Pure."""
+    if not last_end or (last_context or 0) < IDLE_MIN_CONTEXT:
+        return None
+    idle = now - last_end
+    return int(idle // 60) if idle >= IDLE_S else None
+
+
+def local_summary(entries, lang="en", job_doc=None, n_req=6):
+    """A summary of the previous chat for the next one, from the tab's own chat log - no tokens: the user's
+    last requests, the last answer, the document. Pure. entries: [{"who": "user"|"claude", "text": ...}]."""
+    he = lang == "he"
+    reqs = [e["text"] for e in entries if e.get("who") == "user" and (e.get("text") or "").strip()]
+    answers = [e["text"] for e in entries if e.get("who") == "claude" and (e.get("text") or "").strip()]
+    lines = []
+    if job_doc:
+        lines.append(("המסמך: " if he else "Document: ") + str(job_doc))
+    if reqs:
+        lines.append("הבקשות האחרונות:" if he else "Last requests:")
+        lines += ["- " + " ".join(r.split())[:160] for r in reqs[-n_req:]]
+    if answers:
+        last = " ".join(answers[-1].split())
+        lines.append(("התשובה האחרונה: " if he else "Last answer: ") + last[:600] + ("..." if len(last) > 600 else ""))
+    lines.append("(סיכום אוטומטי מהיומן של הלשונית; פרטים חסרים: קרא את הקבצים בתיקיית השמירה)" if he else
+                 "(automatic summary from the tab's log; for missing details read the files in the save folder)")
+    return "\n".join(lines)
+
+
 CARRY_PROMPT = {
     "he": "סכם את השיחה הזאת לשיחה חדשה, ב־10 שורות לכל היותר: מה מתכננים, הקבצים והנתיבים, ערכים ומשתנים "
           "שנקבעו, מה נבדק ומה עוד פתוח. ענה רק בסיכום, בלי כלים.",

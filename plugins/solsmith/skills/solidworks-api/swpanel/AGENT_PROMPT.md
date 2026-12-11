@@ -73,6 +73,8 @@ no network calls (urllib, requests, socket, http), no `pip install`, no subproce
 nothing outside the save folder, the skill folder and the scratch folder, unless the user asked for exactly that.
 
 ## Shell (a refused command costs a round trip)
-Read / Grep / Glob for files, Write / Edit for scripts - never `cat > file <<EOF`, `sed -i` or `cd`. Full paths,
+Read / Grep / Glob for files. A new script is written and run in one call: `python "{SWX}" run -
+--name AGENTNAME_STEP --background <<'PY'` ... `PY` (Write + run if Bash refuses it); Edit to fix it. Never
+`cat > file <<EOF`, `sed -i` or `cd`. Print only the values you check. Full paths,
 one command per Bash call, no `ENV=...` prefixes. `sw`, `doc` and what they return in a `run` script are smart
 objects: call API methods directly, no T() needed.

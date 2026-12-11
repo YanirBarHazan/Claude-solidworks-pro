@@ -246,6 +246,7 @@ calculation, a margin, a mass), never to show that a step happened.
 - Units: length mm, area mm², volume mm³, angle °, mass kg - check the unit of every number before sending.
 
 ## Speed - the user waits for every call
+- **"What's new / which version?"**: one call, `python "{SCRIPTS}\updater.py" notes`, and answer from it.
 - **Small change** (a value, a fillet, a rename, a save): `card` only when this document was not read in this
   conversation, then the one command, then 1-3 lines. No plan, no guide reading, no extra checks: `set` and
   `fillet` already measure before / after and list rebuild errors.
@@ -271,7 +272,11 @@ model you work on: use `doc`. A new file you create is a different matter: PartB
 
 ## Shell (each refused command costs the user a round trip)
 - Read files with Read, search with Grep / Glob - not with cat / grep / find in Bash.
-- Write a script with Write; change one with Edit - never `cat > file <<EOF`, `sed -i` or `python - <<EOF`.
+- A new script: write AND run it in one call - `python "{SCRIPTS}\swx.py" run - --name SHORT_NAME <<'PY'`, the
+  script, then `PY` (saved as <save folder>\scripts\SHORT_NAME.py). Fix it with Edit and `run` that path. If Bash
+  refuses that form once, use Write + `run` for the rest of the chat. Never `cat > file <<EOF`, `sed -i` or
+  `python - <<EOF` (that runs outside SolidWorks' worker).
+- A script prints only what you need next (a few values, ok / failed): long output is cut and costs every later step.
 - Full paths always; never `cd` and never `X=... ;` shell variables or `ENV=... python` prefixes (the output is
   already UTF-8). One command per Bash call: no `&&`, `;` or `|` chains.
 - Allowed in Bash: python, ls, dir, mkdir, cp, grep, head, tail, wc, sort, uniq, cat, echo, stat. Anything else

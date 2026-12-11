@@ -73,6 +73,8 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "new": "שיחה חדשה",
         "newchat_q": "השיחה הזאת כבר ארוכה: כל צעד קורא מחדש כ־{k} אלף טוקנים. שיחה חדשה שמתחילה מסיכום קצר תחסוך את רובם.",
         "carry_btn": "שיחה חדשה עם סיכום",
+        "idle_q": "עברו {m} דקות מאז הצעד האחרון, והזיכרון הזמני של השיחה כבר פג: המשך כאן יקרא מחדש את כל השיחה (כ־{k} אלף טוקנים). שיחה חדשה עם סיכום קצר עולה הרבה פחות.",
+        "idle_keep": "להמשיך כאן בכל זאת",
         "keep_btn": "להמשיך כאן",
         "kept": "ממשיכים בשיחה הזאת.",
         "carrying": "מכין סיכום קצר לשיחה החדשה...",
@@ -203,6 +205,8 @@ TXT = {                      # every line the tab itself shows; panel.html holds
         "new": "New chat",
         "newchat_q": "This chat is long: every step re-reads about {k}k tokens. A new chat that starts from a short summary saves most of that.",
         "carry_btn": "New chat with a summary",
+        "idle_q": "{m} minutes since the last step, and this chat's cache has expired: going on here re-reads the whole chat (about {k}k tokens). A new chat with a short summary costs far less.",
+        "idle_keep": "Keep going here anyway",
         "keep_btn": "Keep going here",
         "kept": "Continuing in this chat.",
         "carrying": "Writing a short summary for the new chat...",
@@ -1014,6 +1018,25 @@ class Bridge:
     def save_settings(self):
         write_json(SETTINGS, self.set)
 
+    def chat_entries(self):
+        """This chat's lines from chat.log.jsonl (user requests and answers), for a summary without a model."""
+        sess, out = self.set.get("session"), []
+        try:
+            with open(os.path.join(PANEL, "chat.log.jsonl"), encoding="utf-8") as f:
+                rows = [json.loads(x) for x in f.readlines()[-400:] if x.strip()]
+        except (OSError, ValueError):
+            return out
+        pending = None                  # a chat's first request is logged before its session id is known
+        for r in rows:
+            if r.get("session") is None and r.get("who") == "user":
+                pending = r
+            elif r.get("session") == sess:
+                if pending:
+                    out.append(pending)
+                    pending = None
+                out.append(r)
+        return out
+
     def chatlog(self, who, text):
         with open(os.path.join(PANEL, "chat.log.jsonl"), "a", encoding="utf-8") as f:
             f.write(json.dumps({"t": time.strftime("%Y-%m-%d %H:%M:%S"), "who": who, "text": text,
@@ -1038,10 +1061,19 @@ class Bridge:
             self.sel_info, self.sel_txt = {"error": repr(e)[:100]}, self.t("no_sw")
 
     # ---- actions ----
-    def send(self, text, echo=True):
+    def send(self, text, echo=True, force=False):
         if self.run_ and self.run_.is_alive():
             self.sys(self.t("busy"))
             return
+        if echo and not force and self.set.get("session"):
+            ctx_k = int(self.set.get("last_context") or 0)
+            m = panel_steps.idle_new_chat_due(self.set.get("last_end"), ctx_k, time.time())
+            if m:                       # the cache is gone: ask before re-reading the whole chat
+                self.held = text
+                self.bubble(self.t("idle_q", m=m, k=max(1, ctx_k // 1000)),
+                            card=self.card([("idle_new", self.t("carry_btn"), "ok"),
+                                            ("idle_keep", self.t("idle_keep"), "no")]))
+                return
         if not self.exe:
             self.bubble(self.t("no_cli"), "ai err")
             return
@@ -1357,6 +1389,15 @@ class Bridge:
                 self.send(panel_steps.CARRY_PROMPT.get(self.lang, panel_steps.CARRY_PROMPT["en"]), echo=False)
         elif flag == "keep":
             self.sys(self.t("kept"))
+        elif flag in ("idle_new", "idle_keep") and getattr(self, "held", None):
+            text, self.held = self.held, None
+            if flag == "idle_new":          # summary from the tab's own log: no model call, no cache write
+                summary = panel_steps.local_summary(self.chat_entries(), self.lang,
+                                                    (self.job or {}).get("doc") if self.job else None)
+                self.new_chat()
+                self.carry = summary
+                self.bubble(self.t("carried") + "\n\n" + summary)
+            self.send(text, force=True)
         elif flag == "folder":
             self.pick_folder()
         elif flag == "file":
@@ -1579,6 +1620,10 @@ class Bridge:
                         f"{p.get('turns')},{u.get('input_tokens', 0)},{u.get('cache_creation_input_tokens', 0)},"
                         f"{u.get('cache_read_input_tokens', 0)},{u.get('output_tokens', 0)},{p.get('cost')},{req}\n")
             self.sess_tokens = getattr(self, "sess_tokens", 0) + agentsmod.tokens(u)
+            read = sum(int(u.get(x) or 0) for x in ("input_tokens", "cache_creation_input_tokens",
+                                                    "cache_read_input_tokens"))
+            self.set["last_end"], self.set["last_context"] = time.time(), read // max(1, int(p.get("turns") or 1))
+            self.save_settings()        # kept across tab restarts: the idle question after a pause
             k = panel_steps.new_chat_due(u, p.get("turns"), self.sess_tokens)
             if k and p["ok"] and not getattr(self, "newchat_offered", False) and not getattr(self, "carry_ready", None):
                 self.newchat_offered = True     # once per chat; the user decides
